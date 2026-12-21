@@ -18,6 +18,8 @@ class Scanner:
         direction = combined["direction"]
         anchor = results[self.timeframes[0]]
         price, atr = anchor["close"], anchor["atr"]
+        if direction in ("BUY", "SELL") and (not atr or atr <= 0):
+            direction = "NO TRADE"
         rows = [
             f"📊 {symbol} | BEK FOREX AI",
             f"Signal: {direction}",
@@ -28,17 +30,13 @@ class Scanner:
             rows.extend(f"• {reason}" for reason in data["reasons"][:4])
 
         if direction in ("BUY", "SELL"):
-            if not atr or atr <= 0:
-                direction = "NO TRADE"
-                rows.append("\nNO TRADE: ATR aniqlanmadi.")
+            # Volatility-adjusted levels; no trade execution is performed.
+            risk = 1.5 * atr
+            if direction == "BUY":
+                sl, tp1, tp2, tp3 = price-risk, price+1.5*risk, price+2.0*risk, price+3.0*risk
             else:
-                # Volatility-adjusted levels; no trade execution is performed.
-                risk = 1.5 * atr
-                if direction == "BUY":
-                    sl, tp1, tp2, tp3 = price-risk, price+1.5*risk, price+2.0*risk, price+3.0*risk
-                else:
-                    sl, tp1, tp2, tp3 = price+risk, price-1.5*risk, price-2.0*risk, price-3.0*risk
-                rows.extend([
+                sl, tp1, tp2, tp3 = price+risk, price-1.5*risk, price-2.0*risk, price-3.0*risk
+            rows.extend([
                     "\n━━━━━━━━━━━━━━━━",
                     f"{'🟢 BUY' if direction == 'BUY' else '🔴 SELL'}",
                     f"ENTRY: {price:.2f}",
