@@ -79,9 +79,16 @@ class Scanner:
         buy_trigger = levels["resistance"] + buffer
         sell_trigger = levels["support"] - buffer
         direction = combined["direction"]
-        reason = "Ko‘p timeframe tasdig‘i va tanlangan muddat tekshirildi."
+        reason = f"{horizon} breakout, 1h/4h trend va past timeframe tasdig‘i tekshirildi."
 
-        if selected["adx"] < 18:
+        risk_label = "HIGH"
+        if atr and price > 0:
+            volatility_pct = (atr / price) * 100
+            risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
+
+        if risk_label == "HIGH":
+            direction, reason = "WAIT", "Volatillik juda yuqori — bozor xavfli, hozir kirmang."
+        elif selected["adx"] < 18:
             direction, reason = "WAIT", "Trend kuchsiz — bozor noaniq."
         elif selected["rsi"] >= 75 or selected["rsi"] <= 25:
             direction, reason = "WAIT", "Narx haddan tashqari cho‘zilgan — qaytish xavfi yuqori."
@@ -95,10 +102,6 @@ class Scanner:
             direction, reason = "WAIT", "Timeframe yo‘nalishlari bir-biriga mos emas."
 
         entry = sl = tp = None
-        risk_label = "HIGH"
-        if atr and price > 0:
-            volatility_pct = (atr / price) * 100
-            risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
         if direction in ("BUY", "SELL") and atr and atr > 0:
             entry = price
             stop_distance = max(1.5 * atr, price * 0.0005)
