@@ -22,5 +22,5 @@ def test_consensus_requires_two_timeframes():
         "4h": {"direction": "NEUTRAL"},
     }
     combined = combine_timeframes(results, 70)
-    assert combined["direction"] == "BUY"
-    assert combined["confidence"] == 67 or combined["direction"] == "NO TRADE"
+    assert combined["direction"] == "NO TRADE"
+    assert combined["confidence"] == 67
