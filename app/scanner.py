@@ -40,7 +40,17 @@ class Scanner:
         sell_trigger = levels["support"] - buffer
 
         direction = combined["direction"]
-        if direction not in ("BUY", "SELL"):
+        if direction == "BUY" and not (
+            results["15min"]["direction"] == "BUY"
+            and results["15min"]["close"] > buy_trigger and price > buy_trigger
+        ):
+            direction = "WAIT"
+        elif direction == "SELL" and not (
+            results["15min"]["direction"] == "SELL"
+            and results["15min"]["close"] < sell_trigger and price < sell_trigger
+        ):
+            direction = "WAIT"
+        elif direction not in ("BUY", "SELL"):
             direction = "WAIT"
 
         entry = sl = tp1 = tp2 = tp3 = None
@@ -61,8 +71,10 @@ class Scanner:
             "",
             "ASOSIY SABABLAR:",
         ]
-        reasons = combined["reasons"]
-        rows.extend(f"• {item}" for item in reasons[:5])
+        reasons = combined["reasons"][:5]
+        rows.extend(f"• {item}" for item in reasons)
+        if direction == "WAIT":
+            rows.append("• Kirish filtri: 15m breakout va timeframe tasdig‘i to‘liq emas.")
         if not reasons:
             rows.append("• Yetarli mustaqil tasdiq topilmadi.")
 
@@ -76,9 +88,9 @@ class Scanner:
             rows += [
                 "",
                 f"⏳ {symbol} uchun hozir KUTING. Hozircha BUY ham, SELL ham ochmang.",
-                f"BUY sharti: 15m sham {fmt(buy_trigger)} dan YUQORIDA yopilsin, keyin shu darajani qayta test qilib ushlab qolsin.",
-                f"SELL sharti: 15m sham {fmt(sell_trigger)} dan PASTDA yopilsin, keyin shu darajani qayta test qilib pastdan rad etilsin.",
-                "Shartlardan biri bajarilib, qayta test tasdiqlanmaguncha signal yo‘q.",
+                f"BUY sharti: 15m sham {fmt(buy_trigger)} dan yuqorida yopilsin va qayta testda shu darajani ushlab qolsin.",
+                f"SELL sharti: 15m sham {fmt(sell_trigger)} dan pastda yopilsin va qayta testda shu darajadan yuqoriga qaytmasin.",
+                "Breakout va qayta test tasdiqlanmaguncha ENTRY berilmaydi.",
             ]
         else:
             rows += [
@@ -95,8 +107,7 @@ class Scanner:
         ]
         message = "\n".join(rows)
         self.last_chart = self._make_chart(
-            frames["15min"], symbol, levels, entry, sl, tp1, tp2,
-            buy_trigger, sell_trigger
+            frames["15min"], symbol, levels, entry, sl, tp1, tp2, buy_trigger, sell_trigger
         )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message
