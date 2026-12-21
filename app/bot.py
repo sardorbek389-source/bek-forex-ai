@@ -57,7 +57,12 @@ def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
         status = await message.answer(f"⏳ {symbol} — bozor tekshirilmoqda. 1m, 5m, 15m, 1h va 4h timeframe hamda strategiyalar solishtirilmoqda. Biroz kuting...")
         try:
             result = await scanner.scan(symbol)
-            await status.edit_text(result)\n            if scanner.last_chart:\n                await message.answer_photo(\n                    photo=__import__("aiogram").types.BufferedInputFile(scanner.last_chart, filename="bek-forex-analysis.png"),\n                    caption=f"📊 {symbol} — EMA20/50 va Support/Resistance xaritasi"\n                )
+            await status.edit_text(result)
+            if scanner.last_chart:
+                await message.answer_photo(
+                    photo=BufferedInputFile(scanner.last_chart, filename="bek-forex-analysis.png"),
+                    caption=f"📊 {symbol} — EMA20/50 va Support/Resistance xaritasi"
+                )
         except Exception:
             log.exception("Manual scan failed for %s", symbol)
             await status.edit_text(
