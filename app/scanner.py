@@ -10,7 +10,6 @@ from app.storage import SignalStore
 
 
 class Scanner:
-    # Intraday entry confirmation + higher-timeframe market bias.
     TIMEFRAMES = ["1min", "5min", "15min", "1h", "4h"]
 
     def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int):
@@ -18,10 +17,13 @@ class Scanner:
         self.timeframes = self.TIMEFRAMES
         self.last_chart: bytes | None = None
 
+    @staticmethod
+    def _fmt(value: float, symbol: str) -> str:
+        decimals = 3 if "JPY" in symbol else 2 if symbol in ("XAU/USD", "XAG/USD") else 5
+        return f"{value:.{decimals}f}"
+
     async def scan(self, symbol: str) -> str:
-        results = {}
-        frames = {}
-        # Sequential requests reduce bursts against Twelve Data's free API limits.
+        results, frames = {}, {}
         for timeframe in self.timeframes:
             df = await self.market.candles(symbol, timeframe, outputsize=220)
             if len(df) < 205:
@@ -33,11 +35,15 @@ class Scanner:
         price = results["1min"]["close"]
         atr = results["5min"]["atr"]
         levels = support_resistance(frames["15min"])
-        direction = combined["direction"]
-        entry = sl = tp1 = tp2 = tp3 = None
+        buffer = max(0.15 * atr, price * 0.00005) if atr and atr > 0 else price * 0.0001
+        buy_trigger = levels["resistance"] + buffer
+        sell_trigger = levels["support"] - buffer
 
-        # Only produce trade levels when the higher-timeframe bias and lower-timeframe
-        # trigger agree and price is not too far from the planned entry.
+        direction = combined["direction"]
+        if direction not in ("BUY", "SELL"):
+            direction = "WAIT"
+
+        entry = sl = tp1 = tp2 = tp3 = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
             entry = price
             risk = max(1.5 * atr, price * 0.0005)
@@ -45,47 +51,59 @@ class Scanner:
                 sl, tp1, tp2, tp3 = entry-risk, entry+1.5*risk, entry+2*risk, entry+3*risk
             else:
                 sl, tp1, tp2, tp3 = entry+risk, entry-1.5*risk, entry-2*risk, entry-3*risk
-        else:
-            direction = "WAIT"
 
+        fmt = lambda x: self._fmt(float(x), symbol)
         rows = [
-            f"📊 {symbol} | BEK FOREX AI",
-            f"QAROR: {'🟢 BUY' if direction == 'BUY' else '🔴 SELL' if direction == 'SELL' else '⏳ HOZIRCHA KUTISH'}",
-            f"Bozor bahosi: {combined['confidence']}/100 (yutuq ehtimoli emas)",
+            f"📊 BOZOR: {symbol} | BEK FOREX AI",
+            f"HOZIRGI NARX: {fmt(price)}",
+            f"QAROR: {'🟢 BUY — xarid signali' if direction == 'BUY' else '🔴 SELL — sotuv signali' if direction == 'SELL' else '🟡 WAIT — kutish'}",
+            f"Tahlil mosligi: {combined['confidence']}/100 (bu yutuq ehtimoli emas)",
             "",
-            "🔎 TASDIQLANGAN DALILLAR:",
+            "ASOSIY SABABLAR:",
         ]
         reasons = combined["reasons"]
-        if reasons:
-            rows.extend(f"• {item}" for item in reasons[:5])
-        else:
-            rows.append("• Hozircha kamida 4 ta mustaqil tasdiq yig‘ilmadi.")
+        rows.extend(f"• {item}" for item in reasons[:5])
+        if not reasons:
+            rows.append("• Yetarli mustaqil tasdiq topilmadi.")
 
         rows += [
             "",
-            f"Support: {levels['support']:.2f} | Resistance: {levels['resistance']:.2f}",
-            f"1m: {results['1min']['direction']} | 5m: {results['5min']['direction']} | 15m: {results['15min']['direction']}",
-            f"1h: {results['1h']['direction']} | 4h: {results['4h']['direction']}",
+            f"{symbol} SUPPORT: {fmt(levels['support'])}",
+            f"{symbol} RESISTANCE: {fmt(levels['resistance'])}",
+            f"Timeframe: 1m {results['1min']['direction']} | 5m {results['5min']['direction']} | 15m {results['15min']['direction']} | 1h {results['1h']['direction']} | 4h {results['4h']['direction']}",
         ]
-        if entry is not None:
+        if direction == "WAIT":
             rows += [
-                "", f"ENTRY: {entry:.2f}", f"STOP LOSS: {sl:.2f}",
-                f"TP1: {tp1:.2f}", f"TP2: {tp2:.2f}", f"TP3: {tp3:.2f}",
+                "",
+                f"⏳ {symbol} uchun hozir KUTING. Hozircha BUY ham, SELL ham ochmang.",
+                f"BUY sharti: 15m sham {fmt(buy_trigger)} dan YUQORIDA yopilsin, keyin shu darajani qayta test qilib ushlab qolsin.",
+                f"SELL sharti: 15m sham {fmt(sell_trigger)} dan PASTDA yopilsin, keyin shu darajani qayta test qilib pastdan rad etilsin.",
+                "Shartlardan biri bajarilib, qayta test tasdiqlanmaguncha signal yo‘q.",
             ]
         else:
             rows += [
-                "", "KIRISH: hozir tavsiya qilinmaydi.",
-                f"Keyingi shart: {'support ' + format(levels['support'], '.2f') + ' dan pastga yopilish va qayta test' if results['1h']['direction']=='SELL' else 'resistance ' + format(levels['resistance'], '.2f') + ' dan yuqorida yopilish va qayta test' if results['1h']['direction']=='BUY' else '1m/5m yo‘nalishlari 15m bilan mos kelishi'}."
+                "", f"ENTRY ({symbol}): {fmt(entry)}",
+                f"STOP LOSS: {fmt(sl)}", f"TAKE PROFIT 1: {fmt(tp1)}",
+                f"TAKE PROFIT 2: {fmt(tp2)}", f"TAKE PROFIT 3: {fmt(tp3)}",
+                "Signal faqat ko‘rsatilgan instrument uchun; boshqa juftlik narxlariga tegishli emas.",
             ]
-        rows += ["", "📉 Grafikda EMA20/50 hamda support/resistance chiziqlari ko‘rsatilgan.",
-                 "Tahlil indikativ; foyda kafolati emas. Stop-loss va risk nazoratidan foydalaning."]
+
+        rows += [
+            "",
+            f"Grafik: {symbol} 15m | EMA20/50, support/resistance va BUY/SELL trigger darajalari.",
+            "Eslatma: bozor noaniq bo‘lsa WAIT — bu ataylab. Hech bir texnik signal 100% kafolat bermaydi; riskni cheklang.",
+        ]
         message = "\n".join(rows)
-        self.last_chart = self._make_chart(frames["15min"], symbol, levels, entry, sl, tp1, tp2)
+        self.last_chart = self._make_chart(
+            frames["15min"], symbol, levels, entry, sl, tp1, tp2,
+            buy_trigger, sell_trigger
+        )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message
 
     @staticmethod
-    def _make_chart(df, symbol, levels, entry=None, sl=None, tp1=None, tp2=None):
+    def _make_chart(df, symbol, levels, entry=None, sl=None, tp1=None, tp2=None,
+                    buy_trigger=None, sell_trigger=None):
         view = df.tail(80).copy()
         close = view.close
         ema20 = close.ewm(span=20, adjust=False).mean()
@@ -96,7 +114,8 @@ class Scanner:
         ax.plot(range(len(view)), ema50, label="EMA50", linewidth=1)
         ax.axhline(levels["support"], linestyle="--", label="Support")
         ax.axhline(levels["resistance"], linestyle="--", label="Resistance")
-        for value, label in ((entry, "ENTRY"), (sl, "SL"), (tp1, "TP1"), (tp2, "TP2")):
+        for value, label in ((buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
+                             (entry, "ENTRY"), (sl, "SL"), (tp1, "TP1"), (tp2, "TP2")):
             if value is not None:
                 ax.axhline(value, linestyle=":", label=label)
         ax.set_title(f"{symbol} | 15m technical map")
