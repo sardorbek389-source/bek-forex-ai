@@ -111,7 +111,7 @@ def combine_timeframes(results: dict[str, dict], threshold: int = 80) -> dict:
         elif confidence < threshold:
             direction = "NO TRADE"; reasons.insert(0, f"Filter: confluence {confidence} below minimum {threshold}")
     for timeframe, data in results.items():
-        for reason in data["reasons"]:
+        for reason in data.get("reasons", []):
             label = f"{timeframe}: {reason}"
             if label not in reasons:
                 reasons.append(label)
