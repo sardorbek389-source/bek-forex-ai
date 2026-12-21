@@ -95,15 +95,20 @@ def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
     # Monitoring is independent of notification subscriptions: analysis continues 24/7.
+    last_alert_direction = None
     while True:
         try:
             result = await scanner.scan("XAU/USD")
-            if "Signal: BUY" in result or "Signal: SELL" in result:
+            direction = "BUY" if "Signal: BUY" in result else "SELL" if "Signal: SELL" in result else None
+            if direction is None:
+                last_alert_direction = None
+            elif direction != last_alert_direction:
                 for chat_id in store.subscribers():
                     try:
                         await bot.send_message(chat_id, "🔔 BEK FOREX AI — YANGI XAUUSD SIGNAL\n\n" + result)
                     except Exception:
                         log.exception("Could not notify Telegram chat %s", chat_id)
+                last_alert_direction = direction
         except Exception:
             log.exception("Scheduled XAUUSD scan failed")
         await asyncio.sleep(15 * 60)
