@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     twelvedata_api_key: str = ""
     default_symbol: str = "XAU/USD"
     signal_timeframes: str = "15min,1h,4h"
-    min_signal_confidence: int = 70
+    min_signal_confidence: int = 100
     scan_cooldown_seconds: int = 30
     database_path: str = "data/bek_forex.sqlite3"
 
