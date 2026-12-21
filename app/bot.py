@@ -1,111 +1,161 @@
-from io import BytesIO
-
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-
-from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
-from app.market_data import TwelveDataClient, MarketDataError
+import asyncio
+import logging
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import CommandStart, Command
+from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
+from app.scanner import Scanner
 from app.storage import SignalStore
 
+log = logging.getLogger(__name__)
 
-class Scanner:
-    # Intraday entry confirmation + higher-timeframe market bias.
-    TIMEFRAMES = ["1min", "5min", "15min", "1h", "4h"]
+MARKETS = {
+    "🥇 XAUUSD — GOLD": "XAU/USD",
+    "🥈 XAGUSD — SILVER": "XAG/USD",
+    "🇪🇺 EURUSD": "EUR/USD",
+    "🇬🇧 GBPUSD": "GBP/USD",
+    "🇯🇵 USDJPY": "USD/JPY",
+    "🇦🇺 AUDUSD": "AUD/USD",
+    "🇨🇦 USDCAD": "USD/CAD",
+    "🇨🇭 USDCHF": "USD/CHF",
+    "🇳🇿 NZDUSD": "NZD/USD",
+    "🇬🇧 GBPJPY": "GBP/JPY",
+}
 
-    def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int):
-        self.market, self.store, self.threshold = market, store, threshold
-        self.timeframes = self.TIMEFRAMES
-        self.last_chart: bytes | None = None
+MARKET_BUTTONS = list(MARKETS.keys())
+MENU = ReplyKeyboardMarkup(keyboard=[
+    [KeyboardButton(text=MARKET_BUTTONS[0]), KeyboardButton(text=MARKET_BUTTONS[1])],
+    [KeyboardButton(text=MARKET_BUTTONS[2]), KeyboardButton(text=MARKET_BUTTONS[3])],
+    [KeyboardButton(text=MARKET_BUTTONS[4]), KeyboardButton(text=MARKET_BUTTONS[5])],
+    [KeyboardButton(text=MARKET_BUTTONS[6]), KeyboardButton(text=MARKET_BUTTONS[7])],
+    [KeyboardButton(text=MARKET_BUTTONS[8]), KeyboardButton(text=MARKET_BUTTONS[9])],
+    [KeyboardButton(text="🔔 AUTO SIGNAL ON"), KeyboardButton(text="🔕 AUTO SIGNAL OFF")],
+    [KeyboardButton(text="📜 SIGNAL TARIXI"), KeyboardButton(text="📈 BOT HOLATI")],
+], resize_keyboard=True)
 
-    async def scan(self, symbol: str) -> str:
-        results = {}
-        frames = {}
-        # Sequential requests reduce bursts against Twelve Data's free API limits.
-        for timeframe in self.timeframes:
-            df = await self.market.candles(symbol, timeframe, outputsize=220)
-            if len(df) < 205:
-                raise MarketDataError(f"{timeframe}: tahlil uchun shamlar yetarli emas ({len(df)}).")
-            frames[timeframe] = df
-            results[timeframe] = analyze_timeframe(df)
+def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
+    dp = Dispatcher()
+    cooldowns: dict[int, float] = {}
 
-        combined = combine_timeframes(results, self.threshold)
-        price = results["1min"]["close"]
-        atr = results["5min"]["atr"]
-        levels = support_resistance(frames["15min"])
-        direction = combined["direction"]
-        entry = sl = tp1 = tp2 = tp3 = None
+    @dp.message(CommandStart())
+    async def start(message: Message):
+        await message.answer(
+            "Assalomu alaykum! BEK FOREX AI ishga tayyor.\n"
+            "Quyidan 10 ta mashhur bozorni tanlang — tanlangan bozor bo'yicha texnik tahlil, "
+            "BUY/SELL/NO TRADE va ENTRY/SL/TP darajalarini chiqaraman.\n\n"
+            "🥇 Asosiy bozor: XAUUSD Gold.\n"
+            "Avtomatik monitoring 24/7 ishlaydi; hozircha avtomatik signal xabarlari XAUUSD uchun.",
+            reply_markup=MENU
+        )
 
-        # Only produce trade levels when the higher-timeframe bias and lower-timeframe
-        # trigger agree and price is not too far from the planned entry.
-        if direction in ("BUY", "SELL") and atr and atr > 0:
-            entry = price
-            risk = max(1.5 * atr, price * 0.0005)
-            if direction == "BUY":
-                sl, tp1, tp2, tp3 = entry-risk, entry+1.5*risk, entry+2*risk, entry+3*risk
-            else:
-                sl, tp1, tp2, tp3 = entry+risk, entry-1.5*risk, entry-2*risk, entry-3*risk
-        else:
-            direction = "WAIT"
+    async def run_scan(message: Message, symbol: str):
+        user_id = message.from_user.id if message.from_user else message.chat.id
+        now = asyncio.get_running_loop().time()
+        if now - cooldowns.get(user_id, 0) < 30:
+            await message.answer("Iltimos, keyingi tahlildan oldin 30 soniya kuting.")
+            return
+        cooldowns[user_id] = now
+        status = await message.answer(f"🔎 {symbol} bozorini tekshiryapman...")
+        try:
+            result = await scanner.scan(symbol)
+            await status.edit_text(result)
+            if scanner.last_chart:
+                from aiogram.types import BufferedInputFile
+                await message.answer_photo(
+                    BufferedInputFile(scanner.last_chart, filename=f"{symbol.replace('/', '_')}_analysis.png"),
+                    caption=f"📊 {symbol} — 15m texnik grafik"
+                )
+        except Exception:
+            log.exception("Manual scan failed for %s", symbol)
+            await status.edit_text(
+                "⚠️ Tahlil bajarilmadi. Market-data API kaliti, API limiti yoki "
+                "tanlangan instrument qo'llab-quvvatlanishini tekshirish kerak."
+            )
 
-        rows = [
-            f"📊 {symbol} | BEK FOREX AI",
-            f"QAROR: {'🟢 BUY' if direction == 'BUY' else '🔴 SELL' if direction == 'SELL' else '⏳ HOZIRCHA KUTISH'}",
-            f"Bozor bahosi: {combined['confidence']}/100 (yutuq ehtimoli emas)",
-            "",
-            "🔎 TASDIQLANGAN DALILLAR:",
-        ]
-        reasons = combined["reasons"]
-        if reasons:
-            rows.extend(f"• {item}" for item in reasons[:5])
-        else:
-            rows.append("• Hozircha kamida 4 ta mustaqil tasdiq yig‘ilmadi.")
+    @dp.message(F.text.in_(set(MARKETS.keys())))
+    async def market_selected(message: Message):
+        await run_scan(message, MARKETS[message.text])
 
-        rows += [
-            "",
-            f"Support: {levels['support']:.2f} | Resistance: {levels['resistance']:.2f}",
-            f"1m: {results['1min']['direction']} | 5m: {results['5min']['direction']} | 15m: {results['15min']['direction']}",
-            f"1h: {results['1h']['direction']} | 4h: {results['4h']['direction']}",
-        ]
-        if entry is not None:
-            rows += [
-                "", f"ENTRY: {entry:.2f}", f"STOP LOSS: {sl:.2f}",
-                f"TP1: {tp1:.2f}", f"TP2: {tp2:.2f}", f"TP3: {tp3:.2f}",
-            ]
-        else:
-            rows += [
-                "", "KIRISH: hozir tavsiya qilinmaydi.",
-                f"Keyingi shart: {'support ' + format(levels['support'], '.2f') + ' dan pastga yopilish va qayta test' if results['1h']['direction']=='SELL' else 'resistance ' + format(levels['resistance'], '.2f') + ' dan yuqorida yopilish va qayta test' if results['1h']['direction']=='BUY' else '1m/5m yo‘nalishlari 15m bilan mos kelishi'}."
-            ]
-        rows += ["", "📉 Grafikda EMA20/50 hamda support/resistance chiziqlari ko‘rsatilgan.",
-                 "Tahlil indikativ; foyda kafolati emas. Stop-loss va risk nazoratidan foydalaning."]
-        message = "\n".join(rows)
-        self.last_chart = self._make_chart(frames["15min"], symbol, levels, entry, sl, tp1, tp2)
-        self.store.add(symbol, direction, combined["confidence"], message)
-        return message
+    @dp.message(F.text == "🔔 AUTO SIGNAL ON")
+    async def auto_on(message: Message):
+        store.subscribe(message.chat.id)
+        await message.answer(
+            "✅ Avtomatik signal xabarlari yoqildi. Sizga XAUUSD bo'yicha yangi tasdiqlangan "
+            "BUY/SELL signali yuboriladi. Bot monitoringni 24/7 davom ettiradi.",
+            reply_markup=MENU
+        )
 
-    @staticmethod
-    def _make_chart(df, symbol, levels, entry=None, sl=None, tp1=None, tp2=None):
-        view = df.tail(80).copy()
-        close = view.close
-        ema20 = close.ewm(span=20, adjust=False).mean()
-        ema50 = close.ewm(span=50, adjust=False).mean()
-        fig, ax = plt.subplots(figsize=(11, 5))
-        ax.plot(range(len(view)), close, label="Close", linewidth=1.5)
-        ax.plot(range(len(view)), ema20, label="EMA20", linewidth=1)
-        ax.plot(range(len(view)), ema50, label="EMA50", linewidth=1)
-        ax.axhline(levels["support"], linestyle="--", label="Support")
-        ax.axhline(levels["resistance"], linestyle="--", label="Resistance")
-        for value, label in ((entry, "ENTRY"), (sl, "SL"), (tp1, "TP1"), (tp2, "TP2")):
-            if value is not None:
-                ax.axhline(value, linestyle=":", label=label)
-        ax.set_title(f"{symbol} | 15m technical map")
-        ax.set_xlabel("Recent candles")
-        ax.set_ylabel("Price")
-        ax.grid(True, alpha=.2)
-        ax.legend(loc="best", fontsize=8)
-        fig.tight_layout()
-        output = BytesIO()
-        fig.savefig(output, format="png", dpi=140)
-        plt.close(fig)
-        return output.getvalue()
+    @dp.message(F.text == "🔕 AUTO SIGNAL OFF")
+    async def auto_off(message: Message):
+        store.unsubscribe(message.chat.id)
+        await message.answer(
+            "🔕 Sizga avtomatik signal xabarlari o'chirildi. Bozor monitoringi davom etadi.",
+            reply_markup=MENU
+        )
+
+    @dp.message(F.text == "📜 SIGNAL TARIXI")
+    async def history(message: Message):
+        rows = store.recent(10)
+        if not rows:
+            await message.answer("Hozircha tahlil tarixi bo'sh.", reply_markup=MENU)
+            return
+        await message.answer(
+            "\n".join(f"#{r[0]} {r[1]} {r[2]} ({r[3]}/100) — {r[4][:16]}" for r in rows),
+            reply_markup=MENU
+        )
+
+    @dp.message(F.text == "📈 BOT HOLATI")
+    async def bot_status(message: Message):
+        rows = store.recent(1)
+        last = rows[0][4] if rows else "hali skan bo'lmagan"
+        await message.answer(
+            "🟢 Bot jarayoni ishlayapti.\n"
+            "Asosiy monitoring: XAUUSD\n"
+            "Tekshiruv oralig'i: 15 daqiqa\n"
+            f"Oxirgi tahlil: {last}\n"
+            f"Avto-xabar obunachilari: {len(store.subscribers())}",
+            reply_markup=MENU
+        )
+
+    @dp.message(Command("signal"))
+    async def signal_command(message: Message):
+        await run_scan(message, "XAU/USD")
+
+    return dp
+
+async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
+    # Continuous background market monitoring; Telegram alerts are opt-in.
+    last_alert_direction = None
+    while True:
+        try:
+            result = await scanner.scan("XAU/USD")
+            direction = "BUY" if "QAROR: 🟢 BUY" in result else "SELL" if "QAROR: 🔴 SELL" in result else None
+            if direction is None:
+                last_alert_direction = None
+            elif direction != last_alert_direction:
+                for chat_id in store.subscribers():
+                    try:
+                        await bot.send_message(
+                            chat_id,
+                            "🔔 BEK FOREX AI — YANGI XAUUSD SIGNAL\n\n" + result,
+                            reply_markup=MENU
+                        )
+                    except Exception:
+                        log.exception("Could not notify Telegram chat %s", chat_id)
+                last_alert_direction = direction
+        except Exception:
+            log.exception("Scheduled XAUUSD scan failed")
+        await asyncio.sleep(15 * 60)
+
+async def run_bot(token: str, scanner: Scanner, store: SignalStore):
+    bot = Bot(token=token)
+    dp = build_dispatcher(scanner, store)
+    auto_task = asyncio.create_task(_auto_scan_loop(bot, scanner, store))
+    try:
+        await dp.start_polling(bot)
+    finally:
+        auto_task.cancel()
+        try:
+            await auto_task
+        except asyncio.CancelledError:
+            pass
+        await bot.session.close()
