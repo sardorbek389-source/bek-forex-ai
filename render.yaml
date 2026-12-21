@@ -16,6 +16,6 @@ services:
       - key: SIGNAL_TIMEFRAMES
         value: 15min,1h,4h
       - key: MIN_SIGNAL_CONFIDENCE
-        value: "70"
+        value: "100"
       - key: DATABASE_PATH
         value: data/bek_forex.sqlite3
