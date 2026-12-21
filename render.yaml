@@ -1,0 +1,21 @@
+services:
+  - type: worker
+    name: bek-forex-ai
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.main
+    autoDeploy: false
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TWELVEDATA_API_KEY
+        sync: false
+      - key: DEFAULT_SYMBOL
+        value: XAU/USD
+      - key: SIGNAL_TIMEFRAMES
+        value: 15min,1h,4h
+      - key: MIN_SIGNAL_CONFIDENCE
+        value: "70"
+      - key: DATABASE_PATH
+        value: data/bek_forex.sqlite3
