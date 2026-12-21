@@ -6,6 +6,10 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: python -m app.main
     autoDeploy: false
+    disk:
+      name: bek-forex-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: TELEGRAM_BOT_TOKEN
         sync: false
@@ -18,4 +22,4 @@ services:
       - key: MIN_SIGNAL_CONFIDENCE
         value: "100"
       - key: DATABASE_PATH
-        value: data/bek_forex.sqlite3
+        value: /var/data/bek_forex.sqlite3
