@@ -6,7 +6,10 @@ def _rsi(s: pd.Series, period: int = 14) -> pd.Series:
     gain = delta.clip(lower=0).ewm(alpha=1/period, adjust=False).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1/period, adjust=False).mean()
     rs = gain / loss.replace(0, np.nan)
-    return 100 - (100 / (1 + rs))
+    value = 100 - (100 / (1 + rs))
+    value = value.mask((loss == 0) & (gain > 0), 100)
+    value = value.mask((gain == 0) & (loss > 0), 0)
+    return value.fillna(50)
 
 def analyze_timeframe(df: pd.DataFrame) -> dict:
     if len(df) < 60:
