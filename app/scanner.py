@@ -3,6 +3,7 @@ from io import BytesIO
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import pandas as pd
 
 from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
 from app.market_data import TwelveDataClient, MarketDataError
@@ -11,6 +12,7 @@ from app.storage import SignalStore
 
 class Scanner:
     TIMEFRAMES = ["1min", "5min", "15min", "1h", "4h"]
+    HORIZON_INTERVALS = {"5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
 
     def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int):
         self.market, self.store, self.threshold = market, store, threshold
@@ -22,7 +24,33 @@ class Scanner:
         decimals = 3 if "JPY" in symbol else 2 if symbol in ("XAU/USD", "XAG/USD") else 5
         return f"{value:.{decimals}f}"
 
-    async def scan(self, symbol: str) -> str:
+    async def _ten_minute_candles(self, symbol: str):
+        # Twelve Data's common intraday intervals do not include 10 minutes.
+        # Build real 10m OHLC candles from 5m candles, aligned to UTC epoch.
+        raw = await self.market.candles(symbol, "5min", outputsize=500)
+        if "datetime" not in raw.columns:
+            raise MarketDataError("10m shamlarini tuzish uchun vaqt ustuni topilmadi.")
+        data = raw.copy()
+        data["datetime"] = pd.to_datetime(data["datetime"], utc=True, errors="coerce")
+        data = data.dropna(subset=["datetime"]).set_index("datetime")
+        grouped = data.resample("10min", origin="epoch", label="left", closed="left").agg({
+            "open": "first", "high": "max", "low": "min", "close": "last"
+        }).dropna()
+        # Discard the currently forming 10m candle.
+        if not grouped.empty:
+            now = pd.Timestamp.now(tz="UTC")
+            if grouped.index[-1] + pd.Timedelta(minutes=10) > now:
+                grouped = grouped.iloc[:-1]
+        grouped = grouped.reset_index().rename(columns={"index": "datetime"})
+        if len(grouped) < 205:
+            raise MarketDataError(
+                f"10m tahlili uchun kamida 205 ta to‘liq sham kerak; {len(grouped)} ta olindi."
+            )
+        return grouped
+
+    async def scan(self, symbol: str, horizon: str = "5m") -> str:
+        if horizon not in self.HORIZON_INTERVALS:
+            raise MarketDataError(f"Qo‘llab-quvvatlanmaydigan muddat: {horizon}")
         results, frames = {}, {}
         for timeframe in self.timeframes:
             df = await self.market.candles(symbol, timeframe, outputsize=220)
@@ -31,90 +59,82 @@ class Scanner:
             frames[timeframe] = df
             results[timeframe] = analyze_timeframe(df)
 
+        selected_interval = self.HORIZON_INTERVALS[horizon]
+        if horizon == "10m":
+            selected_df = await self._ten_minute_candles(symbol)
+        elif selected_interval in frames:
+            selected_df = frames[selected_interval]
+        else:
+            selected_df = await self.market.candles(symbol, selected_interval, outputsize=220)
+            if len(selected_df) < 205:
+                raise MarketDataError(f"{horizon}: tahlil uchun shamlar yetarli emas ({len(selected_df)}).")
+        selected = analyze_timeframe(selected_df)
         combined = combine_timeframes(results, self.threshold)
+
+        # Use the selected trading horizon for the actual entry confirmation.
         price = results["1min"]["close"]
-        atr = results["5min"]["atr"]
-        levels = support_resistance(frames["15min"])
+        atr = selected["atr"]
+        levels = support_resistance(selected_df)
         buffer = max(0.15 * atr, price * 0.00005) if atr and atr > 0 else price * 0.0001
         buy_trigger = levels["resistance"] + buffer
         sell_trigger = levels["support"] - buffer
-
         direction = combined["direction"]
-        if direction == "BUY" and not (
-            results["15min"]["direction"] == "BUY"
-            and results["15min"]["close"] > buy_trigger and price > buy_trigger
-        ):
-            direction = "WAIT"
-        elif direction == "SELL" and not (
-            results["15min"]["direction"] == "SELL"
-            and results["15min"]["close"] < sell_trigger and price < sell_trigger
-        ):
-            direction = "WAIT"
-        elif direction not in ("BUY", "SELL"):
-            direction = "WAIT"
+        reason = f"{horizon} breakout, 1h/4h trend va past timeframe tasdig‘i tekshirildi."
 
-        entry = sl = tp1 = tp2 = tp3 = None
+        risk_label = "HIGH"
+        if atr and price > 0:
+            volatility_pct = (atr / price) * 100
+            risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
+
+        if risk_label == "HIGH":
+            direction, reason = "WAIT", "Volatillik juda yuqori — bozor xavfli, hozir kirmang."
+        elif selected["adx"] < 18:
+            direction, reason = "WAIT", "Trend kuchsiz — bozor noaniq."
+        elif selected["rsi"] >= 75 or selected["rsi"] <= 25:
+            direction, reason = "WAIT", "Narx haddan tashqari cho‘zilgan — qaytish xavfi yuqori."
+        elif direction == "BUY":
+            if selected["direction"] != "BUY" or price <= buy_trigger:
+                direction, reason = "WAIT", "BUY uchun tanlangan muddatda breakout tasdig‘i yo‘q."
+        elif direction == "SELL":
+            if selected["direction"] != "SELL" or price >= sell_trigger:
+                direction, reason = "WAIT", "SELL uchun tanlangan muddatda breakout tasdig‘i yo‘q."
+        else:
+            direction, reason = "WAIT", "Timeframe yo‘nalishlari bir-biriga mos emas."
+
+        entry = sl = tp = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
             entry = price
-            risk = max(1.5 * atr, price * 0.0005)
+            stop_distance = max(1.5 * atr, price * 0.0005)
             if direction == "BUY":
-                sl, tp1, tp2, tp3 = entry-risk, entry+1.5*risk, entry+2*risk, entry+3*risk
+                sl, tp = entry - stop_distance, entry + 1.5 * stop_distance
             else:
-                sl, tp1, tp2, tp3 = entry+risk, entry-1.5*risk, entry-2*risk, entry-3*risk
+                sl, tp = entry + stop_distance, entry - 1.5 * stop_distance
 
         fmt = lambda x: self._fmt(float(x), symbol)
-        rows = [
-            f"📊 BOZOR: {symbol} | BEK FOREX AI",
-            f"HOZIRGI NARX: {fmt(price)}",
-            f"QAROR: {'🟢 BUY — xarid signali' if direction == 'BUY' else '🔴 SELL — sotuv signali' if direction == 'SELL' else '🟡 WAIT — kutish'}",
-            f"Tahlil mosligi: {combined['confidence']}/100 (bu yutuq ehtimoli emas)",
-            "",
-            "ASOSIY SABABLAR:",
-        ]
-        reasons = combined["reasons"][:5]
-        rows.extend(f"• {item}" for item in reasons)
-        if direction == "WAIT":
-            rows.append("• Kirish filtri: 15m breakout va timeframe tasdig‘i to‘liq emas.")
-        if not reasons:
-            rows.append("• Yetarli mustaqil tasdiq topilmadi.")
-
-        rows += [
-            "",
-            f"{symbol} SUPPORT: {fmt(levels['support'])}",
-            f"{symbol} RESISTANCE: {fmt(levels['resistance'])}",
-            f"Timeframe: 1m {results['1min']['direction']} | 5m {results['5min']['direction']} | 15m {results['15min']['direction']} | 1h {results['1h']['direction']} | 4h {results['4h']['direction']}",
-        ]
-        if direction == "WAIT":
-            rows += [
-                "",
-                f"⏳ {symbol} uchun hozir KUTING. Hozircha BUY ham, SELL ham ochmang.",
-                f"BUY sharti: 15m sham {fmt(buy_trigger)} dan yuqorida yopilsin va qayta testda shu darajani ushlab qolsin.",
-                f"SELL sharti: 15m sham {fmt(sell_trigger)} dan pastda yopilsin va qayta testda shu darajadan yuqoriga qaytmasin.",
-                "Breakout va qayta test tasdiqlanmaguncha ENTRY berilmaydi.",
-            ]
+        if direction == "BUY":
+            rows = [f"🥇 {symbol}", "", f"🟢 BUY — {fmt(entry)}", f"Risk: {risk_label}",
+                    f"SL: {fmt(sl)}", f"TP: {fmt(tp)}", "", f"Sabab: {reason}"]
+        elif direction == "SELL":
+            rows = [f"🥇 {symbol}", "", f"🔴 SELL — {fmt(entry)}", f"Risk: {risk_label}",
+                    f"SL: {fmt(sl)}", f"TP: {fmt(tp)}", "", f"Sabab: {reason}"]
         else:
-            rows += [
-                "", f"ENTRY ({symbol}): {fmt(entry)}",
-                f"STOP LOSS: {fmt(sl)}", f"TAKE PROFIT 1: {fmt(tp1)}",
-                f"TAKE PROFIT 2: {fmt(tp2)}", f"TAKE PROFIT 3: {fmt(tp3)}",
-                "Signal faqat ko‘rsatilgan instrument uchun; boshqa juftlik narxlariga tegishli emas.",
-            ]
-
-        rows += [
-            "",
-            f"Grafik: {symbol} 15m | EMA20/50, support/resistance va BUY/SELL trigger darajalari.",
-            "Eslatma: bozor noaniq bo‘lsa WAIT — bu ataylab. Hech bir texnik signal 100% kafolat bermaydi; riskni cheklang.",
-        ]
+            rows = [f"🥇 {symbol}", "", "🟡 WAIT — hozir kirmang",
+                    f"Risk: {risk_label}", "", f"Sabab: {reason}"]
+            if selected["direction"] == "BUY":
+                rows.append(f"Tasdiq: narx {fmt(buy_trigger)} ustida mustahkam yopilsin.")
+            elif selected["direction"] == "SELL":
+                rows.append(f"Tasdiq: narx {fmt(sell_trigger)} ostida mustahkam yopilsin.")
+        rows.append(f"\n⏱ Tahlil muddati: {horizon}")
         message = "\n".join(rows)
         self.last_chart = self._make_chart(
-            frames["15min"], symbol, levels, entry, sl, tp1, tp2, buy_trigger, sell_trigger
+            selected_df, symbol, levels, entry, sl, tp, buy_trigger, sell_trigger, horizon
         )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message
 
     @staticmethod
-    def _make_chart(df, symbol, levels, entry=None, sl=None, tp1=None, tp2=None,
-                    buy_trigger=None, sell_trigger=None):
+    def _make_chart(df, symbol, levels, entry=None, sl=None, tp=None,
+                    buy_trigger=None, sell_trigger=None, horizon="5m"):
         view = df.tail(80).copy()
         close = view.close
         ema20 = close.ewm(span=20, adjust=False).mean()
@@ -126,10 +146,10 @@ class Scanner:
         ax.axhline(levels["support"], linestyle="--", label="Support")
         ax.axhline(levels["resistance"], linestyle="--", label="Resistance")
         for value, label in ((buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
-                             (entry, "ENTRY"), (sl, "SL"), (tp1, "TP1"), (tp2, "TP2")):
+                             (entry, "ENTRY"), (sl, "SL"), (tp, "TP")):
             if value is not None:
                 ax.axhline(value, linestyle=":", label=label)
-        ax.set_title(f"{symbol} | 15m technical map")
+        ax.set_title(f"{symbol} | {horizon} technical map")
         ax.set_xlabel("Recent candles")
         ax.set_ylabel("Price")
         ax.grid(True, alpha=.2)
