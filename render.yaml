@@ -18,8 +18,8 @@ services:
       - key: DEFAULT_SYMBOL
         value: XAU/USD
       - key: SIGNAL_TIMEFRAMES
-        value: 15min,1h,4h
+        value: 1min,5min,15min,1h,4h
       - key: MIN_SIGNAL_CONFIDENCE
-        value: "100"
+        value: "80"
       - key: DATABASE_PATH
         value: /var/data/bek_forex.sqlite3
