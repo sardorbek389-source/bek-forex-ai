@@ -41,6 +41,8 @@ TF = {
     "1d": mt5.TIMEFRAME_D1,
     "1w": mt5.TIMEFRAME_W1,
     "1mo": mt5.TIMEFRAME_MN1,
+    "1w": mt5.TIMEFRAME_W1,
+    "1mo": mt5.TIMEFRAME_MN1,
 }
 
 app = FastAPI(title="BEK FOREX AI — Read-only MT5 Bridge", version="0.1.0")
@@ -169,7 +171,7 @@ def candles(
         frame = frame.tail(limit).reset_index()
     else:
         if timeframe not in TF:
-            raise HTTPException(status_code=400, detail="Supported: 1m, 5m, 10m, 15m, 30m, 1h, 4h, 1d, 1w, 1mo")
+            raise HTTPException(status_code=400, detail="Supported: 1m, 5m, 10m, 15m, 30m, 1h, 4h, 1d, 1w, 1mo, 1w, 1mo")
         frame = rates_frame(actual, TF[timeframe], limit)
     if len(frame) < 50:
         raise HTTPException(status_code=503, detail="Not enough closed candle history")
