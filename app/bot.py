@@ -34,7 +34,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             "Kuzatuv: 24/7, yopilgan 5m shamlar bo‘yicha\n"
             "Tekshiruv: 24 soatlik strategiyalar + 4h/1h/15m/5m tasdiqlari\n"
             "Signal: kamida 4 ta mustaqil dalil, entry tasdig‘i va OpenAI reviewer roziligi bilan.\n\n"
-            "WAIT xabarlari yuborilmaydi. Faqat kuchli BUY/SELL tasdiqlansa xabar keladi.\n"
+            "WAIT xabarlari yuborilmaydi. Faqat kuchli BUY/SELL tasdiqlansa avtomatik xabar keladi.\n"
             "To‘xtatish: /stop",
             reply_markup=ReplyKeyboardRemove(),
         )
@@ -61,7 +61,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             log.exception("Manual Gold analysis failed")
             detail = str(exc).strip() or "Noma’lum tahlil xatosi."
             await status.edit_text(
-                "⚠️ Tahlil yakunlanmadi. Soxta signal bermaslik uchun BUY/SELL chiqarilmadi.\\n\\n"
+                "⚠️ Tahlil yakunlanmadi. Soxta signal bermaslik uchun BUY/SELL chiqarilmadi.\n\n"
                 + detail[:3000]
             )
 
