@@ -6,6 +6,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
+from app.ai_reviewer import AIReviewError, OpenAITradeReviewer
+from app.config import settings
 from app.market_data import TwelveDataClient, MarketDataError
 from app.strategy_analysis import analyze_previous_24h
 from app.storage import SignalStore
@@ -19,6 +21,11 @@ class Scanner:
         self.market, self.store, self.threshold = market, store, threshold
         self.timeframes = self.TIMEFRAMES
         self.last_chart: bytes | None = None
+        self.ai_reviewer = (
+            OpenAITradeReviewer(settings.openai_api_key, settings.openai_model, settings.openai_reasoning_effort)
+            if settings.openai_api_key else None
+        )
+        self.ai_review_cache: dict[tuple[str, str, str], dict] = {}
 
     @staticmethod
     def _fmt(value: float, symbol: str) -> str:
@@ -112,45 +119,104 @@ class Scanner:
         sell_trigger = levels["support"] - buffer
 
         candidate = strategy["direction"]
-        higher = [results[x]["direction"] for x in ("1h", "4h")]
-        htf_buy_ok = "BUY" in higher and "SELL" not in higher
-        htf_sell_ok = "SELL" in higher and "BUY" not in higher
+        higher_1h, higher_4h = results["1h"]["direction"], results["4h"]["direction"]
+
+        # The 4h chart is the primary trend filter; 1h may be neutral but may not oppose it.
+        htf_buy_ok = higher_4h == "BUY" and higher_1h != "SELL"
+        htf_sell_ok = higher_4h == "SELL" and higher_1h != "BUY"
         selected_buy_ok = (
-            price > selected["ema20"] and selected["score"] >= 2
-            and selected["adx"] >= 15
+            price > selected["ema20"] and selected["score"] >= 1
+            and selected["adx"] >= 12 and selected["rsi"] < 72
         )
         selected_sell_ok = (
-            price < selected["ema20"] and selected["score"] <= -2
-            and selected["adx"] >= 15
+            price < selected["ema20"] and selected["score"] <= -1
+            and selected["adx"] >= 12 and selected["rsi"] > 28
         )
 
         direction, reason = "WAIT", ""
         if candidate == "BUY":
             if not htf_buy_ok:
-                reason = f"24h BUY bias bor, lekin 1h/4h tasdig‘i to‘liq emas (1h={higher[0]}, 4h={higher[1]})."
+                reason = f"24h BUY bias bor, lekin yuqori timeframe to‘liq mos emas (1h={higher_1h}, 4h={higher_4h})."
             elif not selected_buy_ok:
-                reason = "24h BUY bias tasdiqlandi; entry timeframe'da EMA20, momentum va ADX tasdig‘ini kutyapmiz."
+                reason = f"24h va 4h BUY bias mos; {horizon} entry tasdig‘i hali kuchsiz (score={selected['score']}, ADX={selected['adx']:.1f})."
             else:
                 direction = "BUY"
-                reason = f"24h BUY strategy (score {strategy['score']}), 1h/4h yo‘nalishi va {horizon} momentum tasdiqlandi."
+                reason = f"24h BUY strategiyasi (score {strategy['score']}), 4h trend, 1h qarshilik qilmayapti va {horizon} entry tasdiqlandi."
         elif candidate == "SELL":
             if not htf_sell_ok:
-                reason = f"24h SELL bias bor, lekin 1h/4h tasdig‘i to‘liq emas (1h={higher[0]}, 4h={higher[1]})."
+                reason = f"24h SELL bias bor, lekin yuqori timeframe to‘liq mos emas (1h={higher_1h}, 4h={higher_4h})."
             elif not selected_sell_ok:
-                reason = "24h SELL bias tasdiqlandi; entry timeframe'da EMA20, momentum va ADX tasdig‘ini kutyapmiz."
+                reason = f"24h va 4h SELL bias mos; {horizon} entry tasdig‘i hali kuchsiz (score={selected['score']}, ADX={selected['adx']:.1f})."
             else:
                 direction = "SELL"
-                reason = f"24h SELL strategy (score {strategy['score']}), 1h/4h yo‘nalishi va {horizon} momentum tasdiqlandi."
+                reason = f"24h SELL strategiyasi (score {strategy['score']}), 4h trend, 1h qarshilik qilmayapti va {horizon} entry tasdiqlandi."
         else:
-            reason = "24 soatlik strategiya hozircha yo‘nalish bermadi; bozor strukturasi va momentumni kuzatyapmiz."
+            reason = "24 soatlik strategiya hali aniq yo‘nalish bermadi; trend, structure va momentum bir tomonga yig‘ilmagan."
+
+        ai_review = None
+        if direction in ("BUY", "SELL"):
+            if not self.ai_reviewer:
+                direction = "WAIT"
+                reason = "Texnik shartlar mos, ammo OpenAI mustaqil tekshiruv API kaliti yo‘q. OPENAI_API_KEY sozlangandan keyin signal ko‘rib chiqiladi."
+            else:
+                candle_stamp = str(pd.to_datetime(history_24h.datetime.iloc[-1], utc=True))
+                cache_key = (symbol, horizon, candle_stamp)
+                ai_review = self.ai_review_cache.get(cache_key)
+                if ai_review is None:
+                    hourly = history_24h.copy()
+                    hourly["datetime"] = pd.to_datetime(hourly["datetime"], utc=True)
+                    hourly = hourly.set_index("datetime").resample("1h").agg({
+                        "open": "first", "high": "max", "low": "min", "close": "last"
+                    }).dropna().tail(24).reset_index()
+                    recent_5m = history_24h.tail(36)[["datetime", "open", "high", "low", "close"]]
+                    evidence_payload = {
+                        "symbol": symbol, "proposed_direction": direction, "entry_timeframe": horizon,
+                        "current_price": float(price),
+                        "24h_strategy": {
+                            "direction": strategy["direction"], "score": strategy["score"],
+                            "bars": strategy["bars"], "rsi": strategy["rsi"],
+                            "ema20": strategy["ema20"], "ema50": strategy["ema50"],
+                            "atr": strategy["atr"], "high": strategy["range_high"],
+                            "low": strategy["range_low"], "support": strategy["support"],
+                            "resistance": strategy["resistance"], "fib_382": strategy["fib_382"],
+                            "fib_618": strategy["fib_618"], "evidence": strategy["evidence"],
+                        },
+                        "higher_timeframes": {
+                            name: {key: results[name][key] for key in ("direction", "score", "close", "rsi", "adx", "ema20", "ema50", "ema200", "reasons")}
+                            for name in ("1h", "4h")
+                        },
+                        "entry_timeframe_data": {
+                            "direction": selected["direction"], "score": selected["score"],
+                            "close": selected["close"], "rsi": selected["rsi"],
+                            "adx": selected["adx"], "ema20": selected["ema20"],
+                            "ema50": selected["ema50"], "reasons": selected["reasons"],
+                        },
+                        "last_24_hourly_ohlc": hourly.to_dict(orient="records"),
+                        "recent_5m_ohlc": recent_5m.to_dict(orient="records"),
+                        "risk_label": risk_label if "risk_label" in locals() else "pending",
+                    }
+                    try:
+                        ai_review = await self.ai_reviewer.review(evidence_payload)
+                        self.ai_review_cache[cache_key] = ai_review
+                        if len(self.ai_review_cache) > 100:
+                            self.ai_review_cache.pop(next(iter(self.ai_review_cache)))
+                    except AIReviewError as exc:
+                        ai_review = {"approved": False, "quality": "weak", "rationale": str(exc), "conflicts": []}
+                if not ai_review.get("approved"):
+                    direction = "WAIT"
+                    reason += " OpenAI mustaqil tahlili signalni tasdiqlamadi: " + ai_review.get("rationale", "dalil yetarli emas")
+                else:
+                    reason += f" OpenAI mustaqil reviewer tasdiqladi ({ai_review.get('quality', 'strong')}): {ai_review.get('rationale', '')}"
 
         risk_label = "HIGH"
         if atr and price > 0:
             volatility_pct = (atr / price) * 100
             risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
 
+        # Do not alert on extreme volatility even if directional checks agree.
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
-            reason += " Volatillik yuqori: pozitsiya hajmini kamaytirish kerak."
+            direction = "WAIT"
+            reason += " Risk filtri: ATR/price yuqori, shuning uchun signal bloklandi."
 
         entry = sl = tp = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
@@ -177,6 +243,10 @@ class Scanner:
                 rows.append(f"Kuzatiladigan zona: {fmt(strategy['fib_618'])}–{fmt(strategy['fib_382'])}; keyingi breakout: {fmt(sell_trigger)}.")
         rows.extend([
             "",
+            f"📡 Data: {'MT5 broker feed' if getattr(self.market, 'mt5_enabled', False) else 'Twelve Data API'}",
+            f"🧭 1h: {higher_1h} | 4h: {higher_4h} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
+            f"MTF confluence: {combined['confidence']}/100 (yutuq ehtimoli emas)",
+            f"🤖 OpenAI reviewer: {ai_review.get('quality', 'not run')} — {ai_review.get('rationale', 'candidate signal yo‘q yoki API sozlanmagan') if ai_review else 'candidate signal yo‘q yoki API sozlanmagan'}",
             "🧠 OLDINGI 24 SOAT STRATEGIYA TAHLILI",
             f"Yo‘nalish: {strategy['direction']} | Score: {strategy['score']} | Shamlar: {strategy['bars']}",
             f"24h High: {fmt(strategy['range_high'])} | Low: {fmt(strategy['range_low'])}",
@@ -193,7 +263,7 @@ class Scanner:
             "fib_382": strategy["fib_382"], "fib_618": strategy["fib_618"],
         }
         self.last_chart = self._make_chart(
-            history_24h, symbol, chart_levels, entry, sl, tp, None, None, "24h strategy"
+            history_24h, symbol, chart_levels, entry, sl, tp, buy_trigger, sell_trigger, "24h strategy"
         )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message
