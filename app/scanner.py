@@ -26,6 +26,8 @@ class Scanner:
             if settings.openai_api_key else None
         )
         self.ai_review_cache: dict[tuple[str, str, str], dict] = {}
+        self.last_scan_candle: str | None = None
+        self.last_signal_reasons: list[str] = []
 
     @staticmethod
     def _fmt(value: float, symbol: str) -> str:
@@ -102,6 +104,8 @@ class Scanner:
             if len(selected_df) < 205:
                 raise MarketDataError(f"{horizon}: tahlil uchun shamlar yetarli emas ({len(selected_df)}).")
         selected = analyze_timeframe(selected_df)
+        self.last_scan_candle = str(pd.to_datetime(selected_df.datetime.iloc[-1], utc=True))
+        self.last_signal_reasons = []
         combined = combine_timeframes(results, self.threshold)
 
         # Deep context: evaluate the preceding 24 hours of closed 5-minute candles.
@@ -123,16 +127,42 @@ class Scanner:
             volatility_pct = (atr / price) * 100
             risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
 
-        # A 24h watch bias may be directional even while its strict trade score is WAIT.
-        # It only creates a candidate; 1h/4h, 15m and the selected entry candle must still agree.
-        candidate = strategy["direction"] if strategy["direction"] != "WAIT" else (strategy.get("bias") or "WAIT")
+        # Count independent strategy families; correlated indicators inside one
+        # family (for example MACD + RSI) count as one reason, not two.
         higher_1h, higher_4h = results["1h"]["direction"], results["4h"]["direction"]
         mid_15m = results["15min"]["direction"]
+        votes = strategy.get("strategy_votes", {})
+        buy_votes = sum(value > 0 for value in votes.values())
+        sell_votes = sum(value < 0 for value in votes.values())
+        buy_reasons = [
+            reason for name, reason in zip(
+                [name for name, value in votes.items() if value > 0],
+                [f"{name.replace('_', ' ').title()} strategy" for name, value in votes.items() if value > 0],
+            )
+        ]
+        sell_reasons = [
+            f"{name.replace('_', ' ').title()} strategy"
+            for name, value in votes.items() if value < 0
+        ]
+        if higher_1h == "BUY":
+            buy_reasons.append("1h timeframe BUY confirmation")
+        if higher_4h == "BUY":
+            buy_reasons.append("4h timeframe BUY confirmation")
+        if higher_1h == "SELL":
+            sell_reasons.append("1h timeframe SELL confirmation")
+        if higher_4h == "SELL":
+            sell_reasons.append("4h timeframe SELL confirmation")
 
         htf_buy_ok = "BUY" in (higher_1h, higher_4h) and "SELL" not in (higher_1h, higher_4h)
         htf_sell_ok = "SELL" in (higher_1h, higher_4h) and "BUY" not in (higher_1h, higher_4h)
         mid_buy_ok = mid_15m != "SELL"
         mid_sell_ok = mid_15m != "BUY"
+        buy_ready = buy_votes >= 3 and len(buy_reasons) >= 4 and htf_buy_ok
+        sell_ready = sell_votes >= 3 and len(sell_reasons) >= 4 and htf_sell_ok
+        candidate = "BUY" if buy_ready and not sell_ready else "SELL" if sell_ready and not buy_ready else "WAIT"
+        aligned_reasons = buy_reasons if candidate == "BUY" else sell_reasons if candidate == "SELL" else []
+        opposing_reasons = sell_reasons if candidate == "BUY" else buy_reasons if candidate == "SELL" else []
+        self.last_signal_reasons = aligned_reasons
         last_entry = selected_df.iloc[-1]
         bullish_entry_candle = float(last_entry.close) > float(last_entry.open)
         bearish_entry_candle = float(last_entry.close) < float(last_entry.open)
@@ -149,27 +179,23 @@ class Scanner:
 
         direction, reason = "WAIT", ""
         if candidate == "BUY":
-            if not htf_buy_ok:
-                reason = f"24h BUY bias bor, lekin yuqori timeframe to‘liq mos emas (1h={higher_1h}, 4h={higher_4h})."
-            elif not mid_buy_ok:
-                reason = f"24h BUY bias va yuqori timeframe mos, lekin 15m SELL qarshiligi bor; kirish bloklandi."
+            if not mid_buy_ok:
+                reason = f"BUY uchun 15m qarama-qarshi SELL ko‘rsatmoqda; kirish bloklandi."
             elif not selected_buy_ok:
-                reason = f"24h BUY bias mos; 15m={mid_15m}, ammo {horizon} yopilgan shamda EMA/score/ADX va bullish candle tasdig‘i to‘liq emas (score={selected['score']}, ADX={selected['adx']:.1f})."
+                reason = f"BUY yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, ammo {horizon} yopilgan sham EMA/score/ADX va bullish candle bilan hali tasdiqlanmadi (score={selected['score']}, ADX={selected['adx']:.1f})."
             else:
                 direction = "BUY"
-                reason = f"24h BUY strategiyasi (score {strategy['score']}), 4h trend, 1h qarshilik qilmayapti va {horizon} entry tasdiqlandi."
+                reason = f"{len(aligned_reasons)} ta mustaqil BUY dalili, 1h/4h konteksti va {horizon} entry sham tasdig‘i mos."
         elif candidate == "SELL":
-            if not htf_sell_ok:
-                reason = f"24h SELL bias bor, lekin yuqori timeframe to‘liq mos emas (1h={higher_1h}, 4h={higher_4h})."
-            elif not mid_sell_ok:
-                reason = f"24h SELL bias va yuqori timeframe mos, lekin 15m BUY qarshiligi bor; kirish bloklandi."
+            if not mid_sell_ok:
+                reason = "SELL uchun 15m qarama-qarshi BUY ko‘rsatmoqda; kirish bloklandi."
             elif not selected_sell_ok:
-                reason = f"SELL watch bias + 1h/4h tasdig‘i bor; 15m={mid_15m}, ammo {horizon} yopilgan shamda EMA/score/ADX va bearish candle tasdig‘i hali to‘liq emas (score={selected['score']}, ADX={selected['adx']:.1f})."
+                reason = f"SELL yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, ammo {horizon} yopilgan sham EMA/score/ADX va bearish candle bilan hali tasdiqlanmadi (score={selected['score']}, ADX={selected['adx']:.1f})."
             else:
                 direction = "SELL"
-                reason = f"24h SELL strategiyasi (score {strategy['score']}), 4h trend, 1h qarshilik qilmayapti va {horizon} entry tasdiqlandi."
+                reason = f"{len(aligned_reasons)} ta mustaqil SELL dalili, 1h/4h konteksti va {horizon} entry sham tasdig‘i mos."
         else:
-            reason = "24 soatlik strategiya hali aniq yo‘nalish bermadi; trend, structure va momentum bir tomonga yig‘ilmagan."
+            reason = f"Kamida 4 ta bir yo‘nalishdagi mustaqil dalil topilmadi (BUY {len(buy_reasons)}, SELL {len(sell_reasons)}); shoshilinch signal bloklandi."
 
         ai_review = None
         if direction in ("BUY", "SELL"):
@@ -196,7 +222,11 @@ class Scanner:
                         "24h_strategy": {
                             "direction": strategy["direction"], "watch_bias": strategy.get("bias"),
                             "structure": strategy.get("structure"), "score": strategy["score"],
-                            "bars": strategy["bars"], "rsi": strategy["rsi"],
+                            "strategy_votes": strategy.get("strategy_votes"),
+                            "strategy_reasons": strategy.get("strategy_reasons"),
+                            "aligned_reasons": aligned_reasons,
+                            "opposing_reasons": opposing_reasons,
+                            "bars": strategy["bars"],
                             "ema20": strategy["ema20"], "ema50": strategy["ema50"],
                             "atr": strategy["atr"], "high": strategy["range_high"],
                             "low": strategy["range_low"], "support": strategy["support"],
@@ -282,6 +312,7 @@ class Scanner:
             f"🤖 OpenAI reviewer: {(ai_review or {}).get('quality', 'not run')} — {(ai_review or {}).get('rationale', 'candidate signal yo‘q yoki API sozlanmagan')}",
             "🧠 OLDINGI 24 SOAT STRATEGIYA TAHLILI",
             f"Yo‘nalish: {strategy['direction']} | Watch bias: {strategy.get('bias') or 'yo‘q'} | Structure: {strategy.get('structure', 'N/A')} | Score: {strategy['score']} | Shamlar: {strategy['bars']}",
+            f"Mustaqil strategiya ovozlari: BUY {strategy.get('buy_votes', 0)} / SELL {strategy.get('sell_votes', 0)} | Tasdiqlangan sabablar: {len(aligned_reasons)}",
             f"24h High: {fmt(strategy['range_high'])} | Low: {fmt(strategy['range_low'])}",
             f"Support: {fmt(strategy['support'])} | Resistance: {fmt(strategy['resistance'])}",
             f"EMA20: {fmt(strategy['ema20'])} | EMA50: {fmt(strategy['ema50'])} | RSI: {strategy['rsi']:.1f}",
@@ -290,6 +321,12 @@ class Scanner:
             "Strategiya dalillari:",
         ])
         rows.extend(f"• {item}" for item in strategy["evidence"][:8])
+        if aligned_reasons:
+            rows.append("Yo‘nalishni qo‘llayotgan mustaqil dalillar:")
+            rows.extend(f"✓ {item}" for item in aligned_reasons[:5])
+        if opposing_reasons:
+            rows.append("Qarama-qarshi dalillar:")
+            rows.extend(f"⚠ {item}" for item in opposing_reasons[:4])
         if ai_review and ai_review.get("conflicts"):
             rows.append("AI e’tirozlari:")
             rows.extend(f"• {item}" for item in ai_review["conflicts"][:4])
