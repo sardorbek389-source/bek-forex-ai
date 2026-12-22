@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     min_signal_confidence: int = 80
     scan_cooldown_seconds: int = 30
     database_path: str = "data/bek_forex.sqlite3"
+    mini_app_url: str = ""
+    mt5_bridge_url: str = ""
+    mt5_bridge_token: str = ""
 
     @property
     def timeframes(self) -> list[str]:
