@@ -1,59 +1,88 @@
 # BEK FOREX AI
 
-Telegram bot for rule-based XAU/USD (Gold) market analysis. It can scan on demand or monitor Gold every 15 minutes for Telegram chats that enable AUTO SCAN.
+Private-use (1–2 operator) Forex and Gold research bot. It analyzes closed market candles and sends an alert only after the rule engine and an independent AI reviewer agree. It does not execute trades.
 
-## Implemented
-- Twelve Data candle feed.
-- Multi-timeframe analysis on 15m, 1h and 4h by default.
-- EMA 20/50/200 trend structure, RSI, MACD, ATR and ADX.
-- 20-candle breakout and strong-candle confirmation.
-- Conservative consensus: BUY/SELL requires all configured timeframes to agree, ADX >= 18 on each timeframe, and the configured confluence threshold. Otherwise NO TRADE.
-- ATR-based indicative Entry, Stop Loss and TP1/TP2/TP3 levels.
-- Telegram manual scan, other FX pair scan, signal history and persistent auto-scan subscriptions in SQLite.
+## Analysis pipeline
 
-The displayed confluence score measures agreement between timeframes. It is NOT a probability of winning, expected return, or verified accuracy. This version does not include a trained ML model, live news sentiment, institutional order-flow/SMC data, broker spread checks, or validated backtests. Do not interpret simple indicator rules as guaranteed AI predictions.
+1. Read up to 500 closed 5-minute candles and analyze the actual previous 24-hour window.
+2. Evaluate EMA20/50, RSI, MACD, ATR, market structure (HH/HL or LH/LL), break of structure, liquidity sweep/reclaim, candlestick patterns, support/resistance and Fibonacci retracements.
+3. Confirm the 24-hour directional bias against 1h/4h context and the selected entry timeframe (5m, 10m or 30m).
+4. Send the candidate evidence to OpenAI Responses API using `gpt-6.3-astra` with high reasoning effort. The model can veto a setup; it cannot create a trade, alter prices, or bypass the technical filters. Only a strong approval is accepted. If the API key is missing, unavailable or returns an unclear result, the system fails closed and returns WAIT.
+5. Background alerts require the same BUY/SELL to remain valid across two consecutive scheduled scans. The default scan interval is 5 minutes. WAIT is not sent as an alert.
+6. Telegram receives the full analysis and chart. SMS is sent only for a newly confirmed signal, to no more than two configured phone numbers.
 
-## Environment
-Required:
-- TELEGRAM_BOT_TOKEN
-- TWELVEDATA_API_KEY
+The confluence score is agreement between technical timeframes, not a probability of winning. No model or indicator can guarantee profitable trades. Backtesting and paper-trading validation are still required before live use.
 
-Optional:
-- DEFAULT_SYMBOL (default XAU/USD)
-- SIGNAL_TIMEFRAMES (default 15min,1h,4h)
-- MIN_SIGNAL_CONFIDENCE (default 100)
-- SCAN_COOLDOWN_SECONDS (default 30)
-- DATABASE_PATH (default data/bek_forex.sqlite3)
+## Market data
+
+- Preferred: authenticated, read-only MT5 bridge connected to the user's broker terminal.
+- Fallback: Twelve Data API.
+- When MT5 is connected, the bot uses broker candles and quotes; otherwise it labels Twelve Data as the source.
+- The 10-minute timeframe is resampled from closed 5-minute OHLC candles.
+
+## Required environment
+
+- `TELEGRAM_BOT_TOKEN`
+- Either `MT5_BRIDGE_URL` + `MT5_BRIDGE_TOKEN`, or `TWELVEDATA_API_KEY`
+- `OPENAI_API_KEY` for independent AI review and any BUY/SELL alert. ChatGPT subscription does not include API usage; API billing is separate.
+- `SIGNAL_SMS_TO` for SMS recipients (comma-separated, maximum two).
+
+Recommended OpenAI defaults:
+- `OPENAI_MODEL=gpt-6.3-astra`
+- `OPENAI_REASONING_EFFORT=high`
+
+## Uzbekistan SMS
+
+Eskiz is the preferred SMS gateway for Uzbekistan:
+- `ESKIZ_EMAIL`
+- `ESKIZ_PASSWORD`
+- `ESKIZ_FROM` (use the sender ID assigned/approved for the Eskiz account)
+- `SIGNAL_SMS_TO` (phone numbers in international digits format, e.g. 998...)
+
+Eskiz credentials are stored only in hosting environment variables, never in source code. Eskiz's current website states a 95 UZS standard domestic SMS price and 100 free test SMS on registration; its service terms say the service is for legal entities, so check eligibility and sender-ID approval with Eskiz before relying on it. If Eskiz is not configured, optional Twilio credentials can be used as fallback; Twilio's Uzbekistan guidance notes carrier restrictions, including Ucell sender-ID requirements.
+
+## Other environment variables
+
+- `DEFAULT_SYMBOL=XAU/USD`
+- `SIGNAL_TIMEFRAMES=1min,5min,15min,1h,4h`
+- `MIN_SIGNAL_CONFIDENCE=80` (displayed confluence threshold)
+- `AUTO_SCAN_INTERVAL_SECONDS=300`
+- `SCAN_COOLDOWN_SECONDS=30`
+- `DATABASE_PATH=data/bek_forex.sqlite3`
+- `MINI_APP_URL` (public HTTPS URL ending in `/miniapp`)
+- `MT5_BRIDGE_URL`, `MT5_BRIDGE_TOKEN`
+- Optional Twilio fallback: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
 
 ## Run locally
+
 Python 3.11+:
-1. pip install -r requirements.txt
-2. Copy .env.example to .env and fill both required keys.
-3. python -m app.main
+1. `pip install -r requirements.txt`
+2. Copy `.env.example` to `.env` and fill the required values.
+3. `python -m app.main`
 
 ## Render
-Deploy as a Web Service using render.yaml so the Telegram Mini App can be served over HTTPS. The Blueprint is configured with autoDeploy disabled so the first deployment can be reviewed. Add both required secrets in Render Environment before deploying.
+
+Deploy as a Web Service using `render.yaml`. Add all required secrets in the Render Environment section. The blueprint has auto-deploy disabled so the first deployment can be reviewed. A paid service plan and persistent disk may incur hosting charges.
 
 ## Telegram controls
-- /start — show menu
-- /signal — scan XAUUSD
-- SIGNAL OLISH — scan XAUUSD
-- BOSHQA FOREX JUFTLIKLARI — then send a pair such as EUR/USD
-- AUTO SCAN ON — subscribe this chat to 15-minute XAUUSD monitoring
-- AUTO SCAN OFF — stop scheduled alerts
-- SIGNAL TARIXI — recent analysis history
 
-## Risk notice
-This is educational analysis software, not financial advice or an execution system. It does not place trades. Forex and gold trading can lose money, data may be delayed or unavailable, and market gaps/slippage can invalidate levels. No system can promise 100% or near-100% safety. Paper-test and independently verify every level before considering a trade. SQLite history on Render's ephemeral filesystem may be lost on redeploy unless persistent storage is configured.
+- `/start` — show market menu
+- `/signal` — start a Gold scan
+- Choose a market and then 5m/10m/30m for manual analysis.
+- `TANLANGAN BOZORNI KUZATISH` — subscribe the selected market/timeframe to confirmed alerts.
+- `AUTO SIGNAL ON` — quick XAU/USD 15m subscription.
+- `AUTO SIGNAL OFF` — remove this chat's subscriptions.
+- `SIGNAL TARIXI` — recent scan history.
+- `BOT HOLATI` — active subscriptions and latest scan.
 
 ## Telegram Mini App + MetaTrader 5
 
-- The same service serves the Telegram Mini App at `/miniapp` and health at `/healthz`.
-- Set `MINI_APP_URL` to the public HTTPS URL ending in `/miniapp`; the bot then shows a Mini App launch button.
-- Set `MT5_BRIDGE_URL` and `MT5_BRIDGE_TOKEN` to use the authenticated read-only Windows MT5 bridge. If both are absent, Twelve Data is used as a clearly labelled fallback.
+- The same service serves the Mini App at `/miniapp` and health at `/healthz`.
+- Set `MINI_APP_URL` to the public HTTPS URL ending in `/miniapp`.
 - The Mini App validates Telegram `initData` server-side and offers 1m, 5m, 10m, 15m, 30m, 1h, 4h, 1d, 1w and 1mo charts.
-- The MT5 bridge is in `bridge/` and must run on Windows next to the logged-in MT5 terminal. Run `powershell -ExecutionPolicy Bypass -File bridge/start_bridge.ps1`; enter the same `MT5_BRIDGE_TOKEN` configured in hosting. Keep the local bridge behind an authenticated HTTPS tunnel.
-- No order execution endpoints are included. Telegram alerts only; SMS is deferred.
+- Run `bridge/start_bridge.ps1` on Windows next to the logged-in MT5 terminal. Expose the localhost bridge only through an authenticated HTTPS tunnel; do not open its port directly to the public internet.
+- No order execution endpoints are included.
 
-- Auto-alert subscriptions are stored per Telegram chat, market and timeframe. Use **TANLANGAN BOZORNI KUZATISH** after choosing a market and horizon; **AUTO SIGNAL OFF** removes that chat's subscriptions.
-- The documented default confluence threshold is 80/100. This is an agreement score, not a win probability.
+## Risk notice
+
+This is an analysis and alerting tool, not financial advice or an execution system. Forex and gold trading can lose money; spreads, slippage, gaps, broker feed differences and API delays can invalidate levels. AI review is a second opinion, not proof of edge. Backtest on historical data and paper-trade before considering any live use.
