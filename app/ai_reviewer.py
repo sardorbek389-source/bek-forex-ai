@@ -56,7 +56,7 @@ class OpenAITradeReviewer:
                     "schema": schema,
                 }
             },
-            "max_output_tokens": 700,
+            "max_output_tokens": 1400,
             "store": False,
         }
         try:
