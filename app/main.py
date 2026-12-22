@@ -1,22 +1,42 @@
 import asyncio
 import logging
+import os
+
+import uvicorn
+
 from app.bot import run_bot
 from app.config import settings
-from app.market_data import TwelveDataClient
+from app.market_data import HybridMarketDataClient, TwelveDataClient
 from app.scanner import Scanner
 from app.storage import SignalStore
+from app.web import create_web_app
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
+
 async def main():
     if not settings.telegram_bot_token:
-        raise RuntimeError("TELEGRAM_BOT_TOKEN yo'q. Render Environment bo'limiga qo'shing.")
-    if not settings.twelvedata_api_key:
-        raise RuntimeError("TWELVEDATA_API_KEY yo'q. Market-data API kalitini qo'shing.")
+        raise RuntimeError("TELEGRAM_BOT_TOKEN yo'q. Deployment Environment bo‘limiga qo‘shing.")
+    if not settings.twelvedata_api_key and not (settings.mt5_bridge_url and settings.mt5_bridge_token):
+        raise RuntimeError("TWELVEDATA_API_KEY yoki MT5_BRIDGE_URL + MT5_BRIDGE_TOKEN sozlanishi kerak.")
+
     store = SignalStore(settings.database_path)
-    market = TwelveDataClient(settings.twelvedata_api_key)
+    fallback = TwelveDataClient(settings.twelvedata_api_key)
+    market = HybridMarketDataClient(fallback, settings.mt5_bridge_url, settings.mt5_bridge_token)
     scanner = Scanner(market, store, settings.timeframes, settings.min_signal_confidence)
-    await run_bot(settings.telegram_bot_token, scanner, store)
+
+    web_app = create_web_app(market, settings.telegram_bot_token)
+    server = uvicorn.Server(uvicorn.Config(
+        web_app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")),
+        log_level="info", proxy_headers=True,
+    ))
+    web_task = asyncio.create_task(server.serve())
+    try:
+        await run_bot(settings.telegram_bot_token, scanner, store, settings.mini_app_url)
+    finally:
+        server.should_exit = True
+        await web_task
+
 
 if __name__ == "__main__":
     asyncio.run(main())
