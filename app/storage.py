@@ -2,6 +2,7 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 
+
 class SignalStore:
     def __init__(self, path: str):
         self.path = path
@@ -15,6 +16,12 @@ class SignalStore:
                 summary TEXT NOT NULL, created_at TEXT NOT NULL)""")
             con.execute("""CREATE TABLE IF NOT EXISTS subscribers (
                 chat_id INTEGER PRIMARY KEY, created_at TEXT NOT NULL)""")
+            con.execute("""CREATE TABLE IF NOT EXISTS signal_subscriptions (
+                chat_id INTEGER NOT NULL, symbol TEXT NOT NULL, horizon TEXT NOT NULL,
+                created_at TEXT NOT NULL, PRIMARY KEY(chat_id, symbol, horizon))""")
+            # Preserve older XAU/USD auto-scan subscriptions during migration.
+            con.execute("""INSERT OR IGNORE INTO signal_subscriptions(chat_id,symbol,horizon,created_at)
+                SELECT chat_id,'XAU/USD','15m',created_at FROM subscribers""")
 
     def _connect(self):
         return sqlite3.connect(self.path)
@@ -29,15 +36,25 @@ class SignalStore:
             return con.execute("SELECT id,symbol,direction,confidence,created_at FROM signals ORDER BY id DESC LIMIT ?",
                                (limit,)).fetchall()
 
-    def subscribe(self, chat_id: int):
+    def subscribe(self, chat_id: int, symbol: str = "XAU/USD", horizon: str = "15m"):
         with self._connect() as con:
-            con.execute("INSERT OR IGNORE INTO subscribers(chat_id,created_at) VALUES(?,?)",
-                        (chat_id, datetime.now(timezone.utc).isoformat()))
+            con.execute("INSERT OR IGNORE INTO signal_subscriptions(chat_id,symbol,horizon,created_at) VALUES(?,?,?,?)",
+                        (chat_id, symbol, horizon, datetime.now(timezone.utc).isoformat()))
 
-    def unsubscribe(self, chat_id: int):
+    def unsubscribe(self, chat_id: int, symbol: str | None = None, horizon: str | None = None):
         with self._connect() as con:
-            con.execute("DELETE FROM subscribers WHERE chat_id=?", (chat_id,))
+            if symbol is not None and horizon is not None:
+                con.execute("DELETE FROM signal_subscriptions WHERE chat_id=? AND symbol=? AND horizon=?",
+                            (chat_id, symbol, horizon))
+            else:
+                con.execute("DELETE FROM signal_subscriptions WHERE chat_id=?", (chat_id,))
+                con.execute("DELETE FROM subscribers WHERE chat_id=?", (chat_id,))
+
+    def subscriptions(self):
+        with self._connect() as con:
+            return con.execute(
+                "SELECT chat_id,symbol,horizon FROM signal_subscriptions ORDER BY chat_id,symbol,horizon"
+            ).fetchall()
 
     def subscribers(self):
-        with self._connect() as con:
-            return [row[0] for row in con.execute("SELECT chat_id FROM subscribers").fetchall()]
+        return sorted({row[0] for row in self.subscriptions()})
