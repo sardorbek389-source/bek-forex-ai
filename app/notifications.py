@@ -16,7 +16,7 @@ async def _eskiz_token(email: str, password: str, client: httpx.AsyncClient, for
         return _ESKIZ_TOKEN
     response = await client.post(
         f"{ESKIZ_BASE}/auth/login",
-        data={"email": email, "password": password},
+        files={"email": (None, email), "password": (None, password)},
     )
     response.raise_for_status()
     payload = response.json()
@@ -42,14 +42,14 @@ async def _send_eskiz(message: str, *, email: str, password: str, sender: str, r
             response = await client.post(
                 f"{ESKIZ_BASE}/message/sms/send",
                 headers={"Authorization": f"Bearer {token}"},
-                data={"mobile_phone": phone, "message": message[:600], "from": sender},
+                files={"mobile_phone": (None, phone), "message": (None, message[:600]), "from": (None, sender)},
             )
             if response.status_code == 401:
                 token = await _eskiz_token(email, password, client, force=True)
                 response = await client.post(
                     f"{ESKIZ_BASE}/message/sms/send",
                     headers={"Authorization": f"Bearer {token}"},
-                    data={"mobile_phone": phone, "message": message[:600], "from": sender},
+                    files={"mobile_phone": (None, phone), "message": (None, message[:600]), "from": (None, sender)},
                 )
             response.raise_for_status()
             payload = response.json()
