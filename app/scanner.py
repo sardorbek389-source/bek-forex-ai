@@ -84,7 +84,7 @@ class Scanner:
             raise MarketDataError(f"Qo‘llab-quvvatlanmaydigan muddat: {horizon}")
         results, frames = {}, {}
         for timeframe in self.timeframes:
-            df = await self.market.candles(symbol, timeframe, outputsize=400 if timeframe == "5min" else 220)
+            df = await self.market.candles(symbol, timeframe, outputsize=500 if timeframe == "5min" else 220)
             df = self._closed_candles(df, timeframe)
             if len(df) < 205:
                 raise MarketDataError(f"{timeframe}: tahlil uchun shamlar yetarli emas ({len(df)}).")
@@ -127,8 +127,8 @@ class Scanner:
         higher_1h, higher_4h = results["1h"]["direction"], results["4h"]["direction"]
 
         # The 4h chart is the primary trend filter; 1h may be neutral but may not oppose it.
-        htf_buy_ok = higher_4h == "BUY" and higher_1h != "SELL"
-        htf_sell_ok = higher_4h == "SELL" and higher_1h != "BUY"
+        htf_buy_ok = "BUY" in (higher_1h, higher_4h) and "SELL" not in (higher_1h, higher_4h)
+        htf_sell_ok = "SELL" in (higher_1h, higher_4h) and "BUY" not in (higher_1h, higher_4h)
         selected_buy_ok = (
             price > selected["ema20"] and selected["score"] >= 1
             and selected["adx"] >= 12 and selected["rsi"] < 72
@@ -162,6 +162,7 @@ class Scanner:
         if direction in ("BUY", "SELL"):
             if not self.ai_reviewer:
                 direction = "WAIT"
+                ai_review = {"approved": False, "quality": "not configured", "rationale": "OPENAI_API_KEY yo‘q; AI mustaqil tekshiruvisiz signal yuborilmaydi.", "conflicts": []}
                 reason = "Texnik shartlar mos, ammo OpenAI mustaqil tekshiruv API kaliti yo‘q. OPENAI_API_KEY sozlangandan keyin signal ko‘rib chiqiladi."
             else:
                 candle_stamp = str(pd.to_datetime(history_24h.datetime.iloc[-1], utc=True))
@@ -259,6 +260,9 @@ class Scanner:
             "Strategiya dalillari:",
         ])
         rows.extend(f"• {item}" for item in strategy["evidence"][:8])
+        if ai_review and ai_review.get("conflicts"):
+            rows.append("AI e’tirozlari:")
+            rows.extend(f"• {item}" for item in ai_review["conflicts"][:4])
         rows.append(f"\n⏱ Entry timeframe: {horizon} | Asosiy kontekst: oldingi 24 soat")
         message = "\n".join(rows)
         chart_levels = {
