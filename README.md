@@ -52,7 +52,7 @@ This is educational analysis software, not financial advice or an execution syst
 - Set `MINI_APP_URL` to the public HTTPS URL ending in `/miniapp`; the bot then shows a Mini App launch button.
 - Set `MT5_BRIDGE_URL` and `MT5_BRIDGE_TOKEN` to use the authenticated read-only Windows MT5 bridge. If both are absent, Twelve Data is used as a clearly labelled fallback.
 - The Mini App validates Telegram `initData` server-side and offers 1m, 5m, 10m, 15m, 30m, 1h, 4h, 1d, 1w and 1mo charts.
-- The MT5 bridge is in `bridge/` and must run on Windows next to the logged-in MT5 terminal. Install `bridge/requirements-windows.txt`, set `MT5_BRIDGE_TOKEN`, then run `python bridge/mt5_bridge.py`. Keep it behind an authenticated HTTPS tunnel.
+- The MT5 bridge is in `bridge/` and must run on Windows next to the logged-in MT5 terminal. Run `powershell -ExecutionPolicy Bypass -File bridge/start_bridge.ps1`; enter the same `MT5_BRIDGE_TOKEN` configured in hosting. Keep the local bridge behind an authenticated HTTPS tunnel.
 - No order execution endpoints are included. Telegram alerts only; SMS is deferred.
 
 - Auto-alert subscriptions are stored per Telegram chat, market and timeframe. Use **TANLANGAN BOZORNI KUZATISH** after choosing a market and horizon; **AUTO SIGNAL OFF** removes that chat's subscriptions.
