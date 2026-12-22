@@ -31,7 +31,6 @@ MARKET_MENU = ReplyKeyboardMarkup(keyboard=[
     [KeyboardButton(text=MARKET_BUTTONS[8]), KeyboardButton(text=MARKET_BUTTONS[9])],
     [KeyboardButton(text="🔔 AUTO SIGNAL ON"), KeyboardButton(text="🔕 AUTO SIGNAL OFF")],
     [KeyboardButton(text="📜 SIGNAL TARIXI"), KeyboardButton(text="📈 BOT HOLATI")],
-    *([[KeyboardButton(text="📊 MINI APP — GRAFIK", web_app=WebAppInfo(url=mini_app_url))]] if mini_app_url else []),
 ], resize_keyboard=True)
 HORIZONS = {"5 daqiqa": "5m", "10 daqiqa": "10m", "30 daqiqa": "30m"}
 HORIZON_MENU = ReplyKeyboardMarkup(keyboard=[
@@ -42,6 +41,13 @@ HORIZON_MENU = ReplyKeyboardMarkup(keyboard=[
 
 def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "") -> Dispatcher:
     dp = Dispatcher()
+    market_menu = ReplyKeyboardMarkup(
+        keyboard=MARKET_MENU.keyboard + (
+            [[KeyboardButton(text="📊 MINI APP — GRAFIK", web_app=WebAppInfo(url=mini_app_url))]]
+            if mini_app_url else []
+        ),
+        resize_keyboard=True,
+    )
     cooldowns: dict[int, float] = {}
     pending_markets: dict[int, str] = {}
 
@@ -53,7 +59,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             "Assalomu alaykum! BEK FOREX AI.\n"
             "Avval tahlil qilinadigan bozorni tanlang.\n"
             "🥇 Asosiy bozor: XAU/USD Gold.",
-            reply_markup=MARKET_MENU,
+            reply_markup=market_menu,
         )
 
     async def run_scan(message: Message, symbol: str, horizon: str):
