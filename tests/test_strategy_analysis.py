@@ -4,40 +4,38 @@ import pandas as pd
 from app.strategy_analysis import analyze_previous_24h
 
 
-def test_previous_24h_analysis_returns_strategy_evidence():
+def make_trend(direction):
     periods = 320
     dates = pd.date_range("2026-12-20", periods=periods, freq="5min", tz="UTC")
-    trend = np.linspace(2600.0, 2620.0, periods)
-    noise = np.sin(np.arange(periods) / 4) * 0.7
-    close = trend + noise
-    frame = pd.DataFrame({
+    if direction == "up":
+        trend = np.linspace(2600.0, 2601.0, periods)
+        phase = 1.83
+        opens = -0.15
+    else:
+        trend = np.linspace(2600.0, 2599.0, periods)
+        phase = 1.03
+        opens = 0.15
+    close = trend + np.sin(np.arange(periods) / 4 + phase) * 0.2
+    return pd.DataFrame({
         "datetime": dates,
-        "open": close - 0.15,
+        "open": close + opens,
         "high": close + 0.35,
         "low": close - 0.35,
         "close": close,
     })
 
-    result = analyze_previous_24h(frame)
 
-    assert result["bars"] >= 100
+def test_previous_24h_analysis_detects_bullish_setup():
+    result = analyze_previous_24h(make_trend("up"))
+    assert result["bars"] >= 200
     assert result["direction"] == "BUY"
     assert result["support"] < result["resistance"]
     assert result["fib_618"] < result["fib_382"]
     assert result["evidence"]
 
-def test_previous_24h_analysis_detects_bearish_structure():
-    periods = 320
-    dates = pd.date_range("2026-12-20", periods=periods, freq="5min", tz="UTC")
-    trend = np.linspace(2620.0, 2600.0, periods)
-    noise = np.sin(np.arange(periods) / 4) * 0.7
-    close = trend + noise
-    frame = pd.DataFrame({
-        "datetime": dates,
-        "open": close + 0.15,
-        "high": close + 0.35,
-        "low": close - 0.35,
-        "close": close,
-    })
-    result = analyze_previous_24h(frame)
+
+def test_previous_24h_analysis_detects_bearish_setup():
+    result = analyze_previous_24h(make_trend("down"))
+    assert result["bars"] >= 200
     assert result["direction"] == "SELL"
+    assert result["support"] < result["resistance"]
