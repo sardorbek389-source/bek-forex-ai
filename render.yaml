@@ -24,3 +24,9 @@ services:
         value: "80"
       - key: DATABASE_PATH
         value: /var/data/bek_forex.sqlite3
+      - key: MINI_APP_URL
+        sync: false
+      - key: MT5_BRIDGE_URL
+        sync: false
+      - key: MT5_BRIDGE_TOKEN
+        sync: false
