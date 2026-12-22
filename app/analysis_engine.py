@@ -13,8 +13,8 @@ def _rsi(s: pd.Series, period: int = 14) -> pd.Series:
     return value.fillna(50)
 
 
-def support_resistance(df: pd.DataFrame) -> dict:
-    recent = df.iloc[-61:-1]
+def support_resistance(df: pd.DataFrame, lookback: int = 60) -> dict:
+    recent = df.iloc[-(lookback + 1):-1]
     if recent.empty:
         raise ValueError("Support/resistance uchun shamlar yetarli emas.")
     return {"support": float(recent.low.min()), "resistance": float(recent.high.max())}
