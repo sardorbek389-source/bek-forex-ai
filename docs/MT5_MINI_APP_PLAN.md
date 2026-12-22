@@ -58,3 +58,5 @@ The Mini App must be served over HTTPS and registered with @BotFather using its 
 - SMS delivery.
 - Claims of guaranteed or near-100% accuracy.
 - Publicly exposing MT5 login credentials or the terminal.
+
+Broker symbol suffixes can be mapped with `MT5_XAU_SYMBOL`, `MT5_XAG_SYMBOL`, `MT5_EURUSD_SYMBOL`, `MT5_GBPUSD_SYMBOL`, `MT5_USDJPY_SYMBOL`, `MT5_AUDUSD_SYMBOL`, `MT5_USDCAD_SYMBOL`, `MT5_USDCHF_SYMBOL`, `MT5_NZDUSD_SYMBOL`, and `MT5_GBPJPY_SYMBOL` in the Windows bridge process environment. Defaults are the common unsuffixed names; confirm them against the broker's Market Watch before use.
