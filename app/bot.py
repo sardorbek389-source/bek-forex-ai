@@ -237,10 +237,13 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         sms_text = f"BEK FOREX AI: CONFIRMED {symbol} {direction} {horizon}. " + " | ".join(sms_lines)
                         sent = await send_signal_sms(
                             sms_text,
-                            account_sid=settings.twilio_account_sid,
-                            auth_token=settings.twilio_auth_token,
-                            from_number=settings.twilio_from_number,
                             recipients=settings.signal_sms_to,
+                            eskiz_email=settings.eskiz_email,
+                            eskiz_password=settings.eskiz_password,
+                            eskiz_from=settings.eskiz_from,
+                            twilio_account_sid=settings.twilio_account_sid,
+                            twilio_auth_token=settings.twilio_auth_token,
+                            twilio_from_number=settings.twilio_from_number,
                         )
                         if sent:
                             log.info("Sent %s SMS alert(s) for %s %s", sent, symbol, direction)
