@@ -3,7 +3,7 @@ import logging
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
-from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, WebAppInfo
 
 from app.scanner import Scanner
 from app.storage import SignalStore
@@ -31,6 +31,7 @@ MARKET_MENU = ReplyKeyboardMarkup(keyboard=[
     [KeyboardButton(text=MARKET_BUTTONS[8]), KeyboardButton(text=MARKET_BUTTONS[9])],
     [KeyboardButton(text="🔔 AUTO SIGNAL ON"), KeyboardButton(text="🔕 AUTO SIGNAL OFF")],
     [KeyboardButton(text="📜 SIGNAL TARIXI"), KeyboardButton(text="📈 BOT HOLATI")],
+    *([[KeyboardButton(text="📊 MINI APP — GRAFIK", web_app=WebAppInfo(url=mini_app_url))]] if mini_app_url else []),
 ], resize_keyboard=True)
 HORIZONS = {"5 daqiqa": "5m", "10 daqiqa": "10m", "30 daqiqa": "30m"}
 HORIZON_MENU = ReplyKeyboardMarkup(keyboard=[
@@ -39,7 +40,7 @@ HORIZON_MENU = ReplyKeyboardMarkup(keyboard=[
 ], resize_keyboard=True)
 
 
-def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
+def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "") -> Dispatcher:
     dp = Dispatcher()
     cooldowns: dict[int, float] = {}
     pending_markets: dict[int, str] = {}
@@ -183,9 +184,9 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
         await asyncio.sleep(15 * 60)
 
 
-async def run_bot(token: str, scanner: Scanner, store: SignalStore):
+async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
     bot = Bot(token=token)
-    dp = build_dispatcher(scanner, store)
+    dp = build_dispatcher(scanner, store, mini_app_url)
     auto_task = asyncio.create_task(_auto_scan_loop(bot, scanner, store))
     try:
         await dp.start_polling(bot)
