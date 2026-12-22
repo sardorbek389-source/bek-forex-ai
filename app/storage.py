@@ -19,14 +19,33 @@ class SignalStore:
             con.execute("""CREATE TABLE IF NOT EXISTS signal_subscriptions (
                 chat_id INTEGER NOT NULL, symbol TEXT NOT NULL, horizon TEXT NOT NULL,
                 created_at TEXT NOT NULL, PRIMARY KEY(chat_id, symbol, horizon))""")
-            con.execute("""CREATE TABLE IF NOT EXISTS bot_owner (\n                singleton INTEGER PRIMARY KEY CHECK(singleton=1),\n                chat_id INTEGER NOT NULL,\n                created_at TEXT NOT NULL)""")\n            # Preserve older XAU/USD auto-scan subscriptions during migration.
+            con.execute("""CREATE TABLE IF NOT EXISTS bot_owner (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                chat_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL)""")
+            # Preserve older XAU/USD auto-scan subscriptions during migration.
             con.execute("""INSERT OR IGNORE INTO signal_subscriptions(chat_id,symbol,horizon,created_at)
                 SELECT chat_id,'XAU/USD','15m',created_at FROM subscribers""")
 
     def _connect(self):
         return sqlite3.connect(self.path)
 
-    def claim_owner(self, chat_id: int) -> bool:\n        \"\"\"Atomically bind this private bot instance to its first operator.\"\"\"\n        with self._connect() as con:\n            con.execute(\n                \"INSERT OR IGNORE INTO bot_owner(singleton,chat_id,created_at) VALUES(1,?,?)\",\n                (chat_id, datetime.now(timezone.utc).isoformat()),\n            )\n            row = con.execute(\"SELECT chat_id FROM bot_owner WHERE singleton=1\").fetchone()\n            return bool(row and int(row[0]) == int(chat_id))\n\n    def is_owner(self, chat_id: int) -> bool:\n        with self._connect() as con:\n            row = con.execute(\"SELECT chat_id FROM bot_owner WHERE singleton=1\").fetchone()\n            return bool(row and int(row[0]) == int(chat_id))\n\n    def add(self, symbol: str, direction: str, confidence: int, summary: str):
+    def claim_owner(self, chat_id: int) -> bool:
+        """Atomically bind this private bot instance to its first operator."""
+        with self._connect() as con:
+            con.execute(
+                "INSERT OR IGNORE INTO bot_owner(singleton,chat_id,created_at) VALUES(1,?,?)",
+                (chat_id, datetime.now(timezone.utc).isoformat()),
+            )
+            row = con.execute("SELECT chat_id FROM bot_owner WHERE singleton=1").fetchone()
+            return bool(row and int(row[0]) == int(chat_id))
+
+    def is_owner(self, chat_id: int) -> bool:
+        with self._connect() as con:
+            row = con.execute("SELECT chat_id FROM bot_owner WHERE singleton=1").fetchone()
+            return bool(row and int(row[0]) == int(chat_id))
+
+    def add(self, symbol: str, direction: str, confidence: int, summary: str):
         with self._connect() as con:
             con.execute("INSERT INTO signals(symbol,direction,confidence,summary,created_at) VALUES(?,?,?,?,?)",
                         (symbol, direction, confidence, summary, datetime.now(timezone.utc).isoformat()))
