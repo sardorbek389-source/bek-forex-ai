@@ -80,7 +80,7 @@ def create_web_app(market, bot_token: str) -> FastAPI:
         candles = []
         for row in frame.to_dict("records"):
             candles.append({
-                "time": int(pd.Timestamp(row["time"]).timestamp()),
+                "time": int(pd.to_datetime(row["time"], utc=True).timestamp()),
                 "open": float(row["open"]), "high": float(row["high"]),
                 "low": float(row["low"]), "close": float(row["close"]),
             })
