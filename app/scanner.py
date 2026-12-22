@@ -207,6 +207,19 @@ class Scanner:
                             name: {key: results[name][key] for key in ("direction", "score", "close", "rsi", "adx", "ema20", "ema50", "ema200", "reasons")}
                             for name in ("1h", "4h")
                         },
+                        "15m_confirmation": {
+                            key: results["15min"][key]
+                            for key in ("direction", "score", "close", "rsi", "adx", "ema20", "reasons")
+                        },
+                        "closed_candle_audit": {
+                            "bullish": strategy.get("bullish_candles"),
+                            "bearish": strategy.get("bearish_candles"),
+                            "bullish_engulfings": strategy.get("bullish_engulfings"),
+                            "bearish_engulfings": strategy.get("bearish_engulfings"),
+                            "bullish_impulses": strategy.get("bullish_impulses"),
+                            "bearish_impulses": strategy.get("bearish_impulses"),
+                            "last_five_sequence": strategy.get("last_five_sequence"),
+                        },
                         "entry_timeframe_data": {
                             "direction": selected["direction"], "score": selected["score"],
                             "close": selected["close"], "rsi": selected["rsi"],
