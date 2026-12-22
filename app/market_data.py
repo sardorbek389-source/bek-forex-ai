@@ -34,8 +34,9 @@ class TwelveDataClient:
             # depth, weekends, or symbol availability). Requiring the full requested
             # outputsize here caused the bot to bypass its cache on every scan and
             # burn API credits until the provider rate-limited it.
-            minimum_usable = 288 if interval == "5min" else 205
-            if now - cached_at < ttl and len(cached_frame) >= minimum_usable:
+            if now - cached_at < ttl and not cached_frame.empty:
+                # Return the available rows; the scanner validates the minimum
+                # candle count and reports a precise data-depth error if needed.
                 return cached_frame.tail(outputsize).copy()
 
         if now < self._rate_limited_until:
