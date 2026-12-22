@@ -22,14 +22,14 @@ PORT = int(os.environ.get("MT5_BRIDGE_PORT", "8765"))
 SYMBOL_MAP = {
     "XAU/USD": os.environ.get("MT5_XAU_SYMBOL", "XAUUSD"),
     "XAG/USD": os.environ.get("MT5_XAG_SYMBOL", "XAGUSD"),
-    "EUR/USD": "EURUSD",
-    "GBP/USD": "GBPUSD",
-    "USD/JPY": "USDJPY",
-    "AUD/USD": "AUDUSD",
-    "USD/CAD": "USDCAD",
-    "USD/CHF": "USDCHF",
-    "NZD/USD": "NZDUSD",
-    "GBP/JPY": "GBPJPY",
+    "EUR/USD": os.environ.get("MT5_EURUSD_SYMBOL", "EURUSD"),
+    "GBP/USD": os.environ.get("MT5_GBPUSD_SYMBOL", "GBPUSD"),
+    "USD/JPY": os.environ.get("MT5_USDJPY_SYMBOL", "USDJPY"),
+    "AUD/USD": os.environ.get("MT5_AUDUSD_SYMBOL", "AUDUSD"),
+    "USD/CAD": os.environ.get("MT5_USDCAD_SYMBOL", "USDCAD"),
+    "USD/CHF": os.environ.get("MT5_USDCHF_SYMBOL", "USDCHF"),
+    "NZD/USD": os.environ.get("MT5_NZDUSD_SYMBOL", "NZDUSD"),
+    "GBP/JPY": os.environ.get("MT5_GBPJPY_SYMBOL", "GBPJPY"),
 }
 TF = {
     "1m": mt5.TIMEFRAME_M1,
