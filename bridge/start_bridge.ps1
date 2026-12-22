@@ -6,9 +6,15 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
     throw "Python 3.11+ topilmadi. Avval 64-bit Python 3.11+ o'rnating."
 }
 
-$token = Read-Host "Railway/hosting MT5_BRIDGE_TOKEN qiymatini kiriting"
-if ([string]::IsNullOrWhiteSpace($token)) {
+$secureToken = Read-Host "Railway/hosting MT5_BRIDGE_TOKEN qiymatini kiriting" -AsSecureString
+if ($secureToken.Length -eq 0) {
     throw "MT5_BRIDGE_TOKEN bo'sh bo'lishi mumkin emas."
+}
+$tokenPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+try {
+    $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPtr)
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPtr)
 }
 
 $python = (Get-Command python).Source
