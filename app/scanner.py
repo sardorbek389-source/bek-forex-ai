@@ -14,7 +14,7 @@ from app.storage import SignalStore
 
 
 class Scanner:
-    TIMEFRAMES = ["1min", "5min", "15min", "1h", "4h"]
+    TIMEFRAMES = ["5min", "15min", "1h", "4h"]
     HORIZON_INTERVALS = {"5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
 
     def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int):
@@ -250,7 +250,7 @@ class Scanner:
             f"📡 Data: {'MT5 broker feed' if getattr(self.market, 'mt5_enabled', False) else 'Twelve Data API'}",
             f"🧭 1h: {higher_1h} | 4h: {higher_4h} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
             f"MTF confluence: {combined['confidence']}/100 (yutuq ehtimoli emas)",
-            f"🤖 OpenAI reviewer: {ai_review.get('quality', 'not run')} — {ai_review.get('rationale', 'candidate signal yo‘q yoki API sozlanmagan') if ai_review else 'candidate signal yo‘q yoki API sozlanmagan'}",
+            f"🤖 OpenAI reviewer: {(ai_review or {}).get('quality', 'not run')} — {(ai_review or {}).get('rationale', 'candidate signal yo‘q yoki API sozlanmagan')}",
             "🧠 OLDINGI 24 SOAT STRATEGIYA TAHLILI",
             f"Yo‘nalish: {strategy['direction']} | Score: {strategy['score']} | Shamlar: {strategy['bars']}",
             f"24h High: {fmt(strategy['range_high'])} | Low: {fmt(strategy['range_low'])}",

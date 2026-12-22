@@ -13,24 +13,15 @@ from app.storage import SignalStore
 log = logging.getLogger(__name__)
 
 MARKETS = {
-    "🥇 XAUUSD — GOLD": "XAU/USD",
-    "🥈 XAGUSD — SILVER": "XAG/USD",
-    "🇪🇺 EURUSD": "EUR/USD",
-    "🇬🇧 GBPUSD": "GBP/USD",
-    "🇯🇵 USDJPY": "USD/JPY",
-    "🇦🇺 AUDUSD": "AUD/USD",
-    "🇨🇦 USDCAD": "USD/CAD",
-    "🇨🇭 USDCHF": "USD/CHF",
-    "🇳🇿 NZDUSD": "NZD/USD",
-    "🇬🇧 GBPJPY": "GBP/JPY",
+    "🥇 GOLD — XAU/USD": "XAU/USD",
+    "🇪🇺 EURO — EUR/USD": "EUR/USD",
+    "🇬🇧 GBP — GBP/USD": "GBP/USD",
+    "🇯🇵 USD/JPY": "USD/JPY",
 }
 MARKET_BUTTONS = list(MARKETS.keys())
 MARKET_MENU = ReplyKeyboardMarkup(keyboard=[
     [KeyboardButton(text=MARKET_BUTTONS[0]), KeyboardButton(text=MARKET_BUTTONS[1])],
     [KeyboardButton(text=MARKET_BUTTONS[2]), KeyboardButton(text=MARKET_BUTTONS[3])],
-    [KeyboardButton(text=MARKET_BUTTONS[4]), KeyboardButton(text=MARKET_BUTTONS[5])],
-    [KeyboardButton(text=MARKET_BUTTONS[6]), KeyboardButton(text=MARKET_BUTTONS[7])],
-    [KeyboardButton(text=MARKET_BUTTONS[8]), KeyboardButton(text=MARKET_BUTTONS[9])],
     [KeyboardButton(text="🔔 AUTO SIGNAL ON"), KeyboardButton(text="🔕 AUTO SIGNAL OFF")],
     [KeyboardButton(text="🔔 TANLANGAN BOZORNI KUZATISH")],
     [KeyboardButton(text="📜 SIGNAL TARIXI"), KeyboardButton(text="📈 BOT HOLATI")],
@@ -191,10 +182,13 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-    # A signal must survive two consecutive full scans before any alert is sent.
-    # This prevents one-candle noise from triggering Telegram/SMS.
+    # A candidate must survive two full scans, separated by the configured
+    # 10-minute monitoring interval, before Telegram/SMS is sent.
     pending: dict[tuple[str, str], tuple[str, int]] = {}
     last_alert_direction: dict[tuple[str, str], str | None] = {}
+    # Require two consecutive WAIT scans before re-arming the same direction.
+    # This avoids duplicate alerts from brief noise without suppressing a later setup forever.
+    wait_scans_after_alert: dict[tuple[str, str], int] = {}
     while True:
         try:
             subscriptions = store.subscriptions()
@@ -205,18 +199,34 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     result = await scanner.scan(symbol, horizon=horizon)
                     direction = "BUY" if "🟢 BUY" in result else "SELL" if "🔴 SELL" in result else None
                     if direction is None:
+                        # Stay silent. Re-arm only after two consecutive WAIT scans,
+                        # so a one-off neutral candle cannot cause duplicate alerts.
                         pending.pop(key, None)
-                        last_alert_direction[key] = None
+                        if key in last_alert_direction:
+                            wait_scans_after_alert[key] = wait_scans_after_alert.get(key, 0) + 1
+                            if wait_scans_after_alert[key] >= 2:
+                                last_alert_direction.pop(key, None)
+                                wait_scans_after_alert.pop(key, None)
                         continue
+                    wait_scans_after_alert[key] = 0
                     previous_direction, confirmations = pending.get(key, (None, 0))
                     confirmations = confirmations + 1 if previous_direction == direction else 1
                     pending[key] = (direction, confirmations)
                     if confirmations < 2 or direction == last_alert_direction.get(key):
                         continue
 
+                    # Keep alerts actionable and short; full analysis remains
+                    # available through the manual scan, not unsolicited alerts.
+                    signal_lines = result.splitlines()
+                    entry_line = next((x for x in signal_lines if x.startswith(("🟢 BUY", "🔴 SELL"))), "")
+                    sl_line = next((x for x in signal_lines if x.startswith("SL:")), "")
+                    tp_line = next((x for x in signal_lines if x.startswith("TP:")), "")
+                    risk_line = next((x for x in signal_lines if x.startswith("Risk:")), "")
                     alert = (
-                        f"🔔 BEK FOREX AI — 2 MARTA TASDIQLANGAN {symbol} · {horizon} SIGNAL\n\n"
-                        + result
+                        f"🔔 BEK FOREX AI — TASDIQLANGAN SIGNAL\n"
+                        f"{symbol} · {horizon}\n"
+                        f"{entry_line}\n{sl_line}\n{tp_line}\n{risk_line}\n"
+                        "Tasdiq: 2 ta ketma-ket to‘liq tahlil."
                     )
                     for chat_id, sub_symbol, sub_horizon in subscriptions:
                         if (sub_symbol, sub_horizon) != key:
@@ -236,9 +246,9 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     try:
                         sms_lines = [
                             line for line in result.splitlines()
-                            if line.startswith(("🟢 BUY", "🔴 SELL", "SL:", "TP:", "Risk:"))
+                            if line.startswith(("🟢 BUY", "🔴 SELL", "SL:", "TP:"))
                         ]
-                        sms_text = f"BEK FOREX AI: CONFIRMED {symbol} {direction} {horizon}. " + " | ".join(sms_lines)
+                        sms_text = f"BEK FOREX AI | {symbol} {horizon} | " + " | ".join(sms_lines) + " | 2x tasdiq"
                         sent = await send_signal_sms(
                             sms_text,
                             recipients=settings.signal_sms_to,

@@ -1,5 +1,10 @@
+import logging
+import time
+
 import httpx
 import pandas as pd
+
+log = logging.getLogger(__name__)
 
 class MarketDataError(RuntimeError):
     pass
@@ -7,12 +12,33 @@ class MarketDataError(RuntimeError):
 class TwelveDataClient:
     BASE_URL = "https://api.twelvedata.com/time_series"
 
+    # Cache closed candles for most of their interval. Higher-timeframe candles
+    # do not change every scan, so refetching them wastes API credits.
+    CACHE_TTL = {"1min": 45, "5min": 240, "15min": 720, "30min": 1440, "1h": 3000, "4h": 12000}
+
     def __init__(self, api_key: str):
         self.api_key = api_key
+        self._cache: dict[tuple[str, str], tuple[float, pd.DataFrame]] = {}
+        self._rate_limited_until = 0.0
 
     async def candles(self, symbol: str, interval: str, outputsize: int = 250) -> pd.DataFrame:
         if not self.api_key:
             raise MarketDataError("TWELVEDATA_API_KEY sozlanmagan.")
+        key = (symbol, interval)
+        now = time.monotonic()
+        cached = self._cache.get(key)
+        ttl = self.CACHE_TTL.get(interval, 30)
+        if cached:
+            cached_at, cached_frame = cached
+            if now - cached_at < ttl and len(cached_frame) >= outputsize:
+                return cached_frame.tail(outputsize).copy()
+
+        if now < self._rate_limited_until:
+            remaining = max(1, int(self._rate_limited_until - now))
+            raise MarketDataError(
+                f"Twelve Data vaqtinchalik rate-limit holatida. {remaining} soniyadan keyin qayta urinib ko‘ring."
+            )
+
         params = {"symbol": symbol, "interval": interval, "outputsize": outputsize,
                   "apikey": self.api_key, "format": "JSON", "timezone": "UTC"}
         try:
@@ -20,15 +46,37 @@ class TwelveDataClient:
                 response = await client.get(self.BASE_URL, params=params)
                 response.raise_for_status()
                 payload = response.json()
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 429:
+                self._rate_limited_until = time.monotonic() + 900
+                raise MarketDataError(
+                    "Twelve Data API limiti (HTTP 429). Yangi so‘rovlar 15 daqiqaga to‘xtatildi; API kvotasi yoki tarifini tekshiring."
+                ) from exc
+            raise MarketDataError(f"Market-data serveri HTTP {status} xatosini qaytardi.") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise MarketDataError(f"Market-data serveriga ulanish xatosi: {exc}") from exc
+        # Twelve Data may return quota errors in a JSON body with HTTP 200.
+        api_code = str(payload.get("code", ""))
+        api_message = str(payload.get("message", ""))
+        if api_code == "429" or "run out of api" in api_message.lower() or "api credits" in api_message.lower():
+            self._rate_limited_until = time.monotonic() + 900
+            raise MarketDataError(
+                "Twelve Data API kredit/so‘rov limiti tugadi. 15 daqiqa so‘rovlar to‘xtatildi; kvota va tarifni tekshiring."
+            )
         if payload.get("status") == "error" or "values" not in payload:
-            raise MarketDataError(payload.get("message", "Bozor ma'lumoti topilmadi."))
+            raise MarketDataError(api_message or "Bozor ma'lumoti topilmadi.")
         df = pd.DataFrame(payload["values"])
         for col in ("open", "high", "low", "close"):
             df[col] = pd.to_numeric(df[col], errors="coerce")
         df = df.dropna(subset=["open", "high", "low", "close"])
-        return df.sort_values("datetime").reset_index(drop=True)
+        df = df.sort_values("datetime").reset_index(drop=True)
+        self._cache[key] = (time.monotonic(), df.copy())
+        # Bound memory if a long-running bot monitors many symbols.
+        if len(self._cache) > 250:
+            oldest = min(self._cache, key=lambda item: self._cache[item][0])
+            self._cache.pop(oldest, None)
+        return df.tail(outputsize).copy()
 
 
 class HybridMarketDataClient:
