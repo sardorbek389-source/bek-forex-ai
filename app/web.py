@@ -33,7 +33,7 @@ def validate_telegram_init_data(init_data: str, bot_token: str, max_age: int = 8
     if not hmac.compare_digest(received_hash, expected_hash):
         raise HTTPException(status_code=401, detail="Telegram sessiyasi tekshiruvdan o‘tmadi.")
     auth_date = int(values.get("auth_date", "0"))
-    if auth_date <= 0 or abs(int(time.time()) - auth_date) > max_age:
+    if auth_date <= 0 or auth_date > int(time.time()) + 30 or int(time.time()) - auth_date > max_age:
         raise HTTPException(status_code=401, detail="Telegram sessiyasi eskirgan. Mini App'ni qayta oching.")
     try:
         user = json.loads(values.get("user", "{}"))
