@@ -69,7 +69,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
         user_id = message.from_user.id if message.from_user else message.chat.id
         now = asyncio.get_running_loop().time()
         if now - cooldowns.get(user_id, 0) < 30:
-            await message.answer("Keyingi tahlildan oldin 30 soniya kuting.", reply_markup=MARKET_MENU)
+            await message.answer("Keyingi tahlildan oldin 30 soniya kuting.", reply_markup=market_menu)
             return
         cooldowns[user_id] = now
         status = await message.answer(
@@ -84,17 +84,17 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
                 await message.answer_photo(
                     BufferedInputFile(scanner.last_chart, filename=f"{symbol.replace('/', '_')}_{horizon}.png"),
                     caption=f"📊 {symbol} — {horizon} bozor grafigi",
-                    reply_markup=MARKET_MENU,
+                    reply_markup=market_menu,
                 )
             else:
-                await message.answer("Yangi tahlil uchun bozorni tanlang.", reply_markup=MARKET_MENU)
+                await message.answer("Yangi tahlil uchun bozorni tanlang.", reply_markup=market_menu)
         except Exception:
             log.exception("Manual scan failed for %s (%s)", symbol, horizon)
             await status.edit_text(
                 "⚠️ Hozir ishonchli tahlil olishning imkoni bo‘lmadi. "
                 "Market-data API limiti yoki ulanishini tekshirish kerak."
             )
-            await message.answer("Boshqa bozorni tanlashingiz mumkin.", reply_markup=MARKET_MENU)
+            await message.answer("Boshqa bozorni tanlashingiz mumkin.", reply_markup=market_menu)
 
     @dp.message(F.text.in_(set(MARKETS.keys())))
     async def market_selected(message: Message):
@@ -110,14 +110,14 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
     async def choose_market_again(message: Message):
         user_id = message.from_user.id if message.from_user else message.chat.id
         pending_markets.pop(user_id, None)
-        await message.answer("Bozorni tanlang:", reply_markup=MARKET_MENU)
+        await message.answer("Bozorni tanlang:", reply_markup=market_menu)
 
     @dp.message(F.text.in_(set(HORIZONS.keys())))
     async def horizon_selected(message: Message):
         user_id = message.from_user.id if message.from_user else message.chat.id
         symbol = pending_markets.get(user_id)
         if not symbol:
-            await message.answer("Avval bozorni tanlang:", reply_markup=MARKET_MENU)
+            await message.answer("Avval bozorni tanlang:", reply_markup=market_menu)
             return
         pending_horizons[user_id] = HORIZONS[message.text]
         await run_scan(message, symbol, HORIZONS[message.text])
@@ -141,23 +141,23 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
         store.subscribe(message.chat.id, "XAU/USD", "15m")
         await message.answer(
             "✅ XAU/USD · 15m bo‘yicha tasdiqlangan avtomatik signal xabarlari yoqildi.",
-            reply_markup=MARKET_MENU,
+            reply_markup=market_menu,
         )
 
     @dp.message(F.text == "🔕 AUTO SIGNAL OFF")
     async def auto_off(message: Message):
         store.unsubscribe(message.chat.id)
-        await message.answer("🔕 Avtomatik signal xabarlari o‘chirildi.", reply_markup=MARKET_MENU)
+        await message.answer("🔕 Avtomatik signal xabarlari o‘chirildi.", reply_markup=market_menu)
 
     @dp.message(F.text == "📜 SIGNAL TARIXI")
     async def history(message: Message):
         rows = store.recent(10)
         if not rows:
-            await message.answer("Hozircha tahlil tarixi bo‘sh.", reply_markup=MARKET_MENU)
+            await message.answer("Hozircha tahlil tarixi bo‘sh.", reply_markup=market_menu)
             return
         await message.answer(
             "\n".join(f"#{r[0]} {r[1]} {r[2]} ({r[3]}/100) — {r[4][:16]}" for r in rows),
-            reply_markup=MARKET_MENU,
+            reply_markup=market_menu,
         )
 
     @dp.message(F.text == "📈 BOT HOLATI")
@@ -170,7 +170,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             f"Oxirgi tahlil: {last}\n"
             f"Faol chatlar: {len(store.subscribers())}\n"
             f"Faol kuzatuvlar: {len(store.subscriptions())}",
-            reply_markup=MARKET_MENU,
+            reply_markup=market_menu,
         )
 
     @dp.message(Command("signal"))
