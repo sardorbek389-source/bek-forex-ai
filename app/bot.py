@@ -254,7 +254,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     log.exception("Scheduled scan failed for %s (%s)", symbol, horizon)
         except Exception:
             log.exception("Scheduled subscription scan loop failed")
-        await asyncio.sleep(60)
+        await asyncio.sleep(max(60, settings.auto_scan_interval_seconds))
 
 
 async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
