@@ -186,6 +186,9 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
     # 10-minute monitoring interval, before Telegram/SMS is sent.
     pending: dict[tuple[str, str], tuple[str, int]] = {}
     last_alert_direction: dict[tuple[str, str], str | None] = {}
+    # Require two consecutive WAIT scans before re-arming the same direction.
+    # This avoids duplicate alerts from brief noise without suppressing a later setup forever.
+    wait_scans_after_alert: dict[tuple[str, str], int] = {}
     while True:
         try:
             subscriptions = store.subscriptions()
@@ -196,9 +199,16 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     result = await scanner.scan(symbol, horizon=horizon)
                     direction = "BUY" if "🟢 BUY" in result else "SELL" if "🔴 SELL" in result else None
                     if direction is None:
-                        # No setup yet: stay silent and wait for the next full scan.
+                        # Stay silent. Re-arm only after two consecutive WAIT scans,
+                        # so a one-off neutral candle cannot cause duplicate alerts.
                         pending.pop(key, None)
+                        if key in last_alert_direction:
+                            wait_scans_after_alert[key] = wait_scans_after_alert.get(key, 0) + 1
+                            if wait_scans_after_alert[key] >= 2:
+                                last_alert_direction.pop(key, None)
+                                wait_scans_after_alert.pop(key, None)
                         continue
+                    wait_scans_after_alert[key] = 0
                     previous_direction, confirmations = pending.get(key, (None, 0))
                     confirmations = confirmations + 1 if previous_direction == direction else 1
                     pending[key] = (direction, confirmations)
