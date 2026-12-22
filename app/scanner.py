@@ -88,18 +88,17 @@ class Scanner:
 
         if selected["adx"] < 18:
             direction, reason = "WAIT", "Tanlangan timeframe'da trend kuchi yetarli emas (ADX < 18)."
-        elif risk_label == "HIGH":
-            # High ATR is a risk classification, not an automatic veto.
-            # Trend, breakout and timeframe confirmation are still required.
-            reason = reason + " Volatillik yuqori: pozitsiya hajmini kamaytirish kerak."
         elif direction == "BUY":
             if selected["direction"] != "BUY" or price <= buy_trigger:
-                direction, reason = "WAIT", "BUY uchun tanlangan muddatda breakout tasdig‘i yo‘q."
+                direction, reason = "WAIT", "BUY uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
         elif direction == "SELL":
             if selected["direction"] != "SELL" or price >= sell_trigger:
-                direction, reason = "WAIT", "SELL uchun tanlangan muddatda breakout tasdig‘i yo‘q."
+                direction, reason = "WAIT", "SELL uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
         else:
             direction, reason = "WAIT", "Timeframe yo‘nalishlari bir-biriga mos emas."
+
+        if direction in ("BUY", "SELL") and risk_label == "HIGH":
+            reason = reason + " Volatillik yuqori: riskni kamaytirish kerak."
 
         entry = sl = tp = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
