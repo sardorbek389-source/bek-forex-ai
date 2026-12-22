@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     twilio_auth_token: str = ""
     twilio_from_number: str = ""
     signal_sms_to: str = ""
+    openai_api_key: str = ""
+    openai_model: str = "gpt-6.3-astra"
+    openai_reasoning_effort: str = "high"
+    eskiz_email: str = ""
+    eskiz_password: str = ""
+    eskiz_from: str = "4546"
 
     @property
     def timeframes(self) -> list[str]:
