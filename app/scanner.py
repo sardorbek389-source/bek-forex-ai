@@ -101,42 +101,56 @@ class Scanner:
         history_24h = self._closed_candles(history_24h, "5min")
         strategy = analyze_previous_24h(history_24h)
 
-        # Use the selected trading horizon for the actual entry confirmation.
+        # A signal is based on the full 24h strategy context, then confirmed by
+        # higher-timeframe direction and the selected entry timeframe. Avoid the
+        # old double-breakout gate, which made valid setups almost impossible.
         price = selected["close"]
         atr = selected["atr"]
         levels = support_resistance(selected_df, lookback=20)
-        buffer = max(0.15 * atr, price * 0.00005) if atr and atr > 0 else price * 0.0001
+        buffer = max(0.10 * atr, price * 0.00003) if atr and atr > 0 else price * 0.0001
         buy_trigger = levels["resistance"] + buffer
         sell_trigger = levels["support"] - buffer
-        direction = combined["direction"]
-        reason = (f"{horizon} entry timeframe, 1h/4h trend va oldingi 24 soatlik strategiya tahlili tekshirildi.")
-        if direction in ("BUY", "SELL") and strategy["direction"] != direction:
-            direction = "WAIT"
-            reason = f"24 soatlik strategiya {strategy['direction']} ko‘rsatmoqda; timeframe signali bilan mos emas."
-        elif direction in ("BUY", "SELL"):
-            reason += f" 24h strategy score: {strategy['score']}."
-        elif direction == "NO TRADE":
-            direction = "WAIT"
-            reason = (combined.get("reasons") or ["Timeframe yo‘nalishlari mos emas."])[0]
+
+        candidate = strategy["direction"]
+        higher = [results[x]["direction"] for x in ("1h", "4h")]
+        htf_buy_ok = "BUY" in higher and "SELL" not in higher
+        htf_sell_ok = "SELL" in higher and "BUY" not in higher
+        selected_buy_ok = (
+            price > selected["ema20"] and selected["score"] >= 2
+            and selected["adx"] >= 15
+        )
+        selected_sell_ok = (
+            price < selected["ema20"] and selected["score"] <= -2
+            and selected["adx"] >= 15
+        )
+
+        direction, reason = "WAIT", ""
+        if candidate == "BUY":
+            if not htf_buy_ok:
+                reason = f"24h BUY bias bor, lekin 1h/4h tasdig‘i to‘liq emas (1h={higher[0]}, 4h={higher[1]})."
+            elif not selected_buy_ok:
+                reason = "24h BUY bias tasdiqlandi; entry timeframe'da EMA20, momentum va ADX tasdig‘ini kutyapmiz."
+            else:
+                direction = "BUY"
+                reason = f"24h BUY strategy (score {strategy['score']}), 1h/4h yo‘nalishi va {horizon} momentum tasdiqlandi."
+        elif candidate == "SELL":
+            if not htf_sell_ok:
+                reason = f"24h SELL bias bor, lekin 1h/4h tasdig‘i to‘liq emas (1h={higher[0]}, 4h={higher[1]})."
+            elif not selected_sell_ok:
+                reason = "24h SELL bias tasdiqlandi; entry timeframe'da EMA20, momentum va ADX tasdig‘ini kutyapmiz."
+            else:
+                direction = "SELL"
+                reason = f"24h SELL strategy (score {strategy['score']}), 1h/4h yo‘nalishi va {horizon} momentum tasdiqlandi."
+        else:
+            reason = "24 soatlik strategiya hozircha yo‘nalish bermadi; bozor strukturasi va momentumni kuzatyapmiz."
 
         risk_label = "HIGH"
         if atr and price > 0:
             volatility_pct = (atr / price) * 100
             risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
 
-        if selected["adx"] < 18:
-            direction, reason = "WAIT", "Tanlangan timeframe'da trend kuchi yetarli emas (ADX < 18)."
-        elif direction == "BUY":
-            if selected["direction"] != "BUY" or price <= buy_trigger:
-                direction, reason = "WAIT", "BUY uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
-        elif direction == "SELL":
-            if selected["direction"] != "SELL" or price >= sell_trigger:
-                direction, reason = "WAIT", "SELL uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
-        elif direction != "WAIT":
-            direction, reason = "WAIT", (combined.get("reasons") or ["Timeframe yo‘nalishlari bir-biriga mos emas."])[0]
-
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
-            reason = reason + " Volatillik yuqori: riskni kamaytirish kerak."
+            reason += " Volatillik yuqori: pozitsiya hajmini kamaytirish kerak."
 
         entry = sl = tp = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
@@ -157,10 +171,10 @@ class Scanner:
         else:
             rows = [f"🥇 {symbol}", "", "🟡 WAIT — hozir kirmang",
                     f"Risk: {risk_label}", "", f"Sabab: {reason}"]
-            if selected["direction"] == "BUY":
-                rows.append(f"Tasdiq: narx {fmt(buy_trigger)} ustida mustahkam yopilsin.")
-            elif selected["direction"] == "SELL":
-                rows.append(f"Tasdiq: narx {fmt(sell_trigger)} ostida mustahkam yopilsin.")
+            if strategy["direction"] == "BUY":
+                rows.append(f"Kuzatiladigan zona: {fmt(strategy['fib_382'])}–{fmt(strategy['fib_618'])}; keyingi breakout: {fmt(buy_trigger)}.")
+            elif strategy["direction"] == "SELL":
+                rows.append(f"Kuzatiladigan zona: {fmt(strategy['fib_618'])}–{fmt(strategy['fib_382'])}; keyingi breakout: {fmt(sell_trigger)}.")
         rows.extend([
             "",
             "🧠 OLDINGI 24 SOAT STRATEGIYA TAHLILI",
