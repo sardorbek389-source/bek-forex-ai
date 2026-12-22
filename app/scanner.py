@@ -135,14 +135,12 @@ class Scanner:
         buy_votes = sum(value > 0 for value in votes.values())
         sell_votes = sum(value < 0 for value in votes.values())
         buy_reasons = [
-            reason for name, reason in zip(
-                [name for name, value in votes.items() if value > 0],
-                [f"{name.replace('_', ' ').title()} strategy" for name, value in votes.items() if value > 0],
-            )
+            reason for reason in strategy.get("strategy_reasons", [])
+            if reason.endswith("BUY")
         ]
         sell_reasons = [
-            f"{name.replace('_', ' ').title()} strategy"
-            for name, value in votes.items() if value < 0
+            reason for reason in strategy.get("strategy_reasons", [])
+            if reason.endswith("SELL")
         ]
         if higher_1h == "BUY":
             buy_reasons.append("1h timeframe BUY confirmation")
