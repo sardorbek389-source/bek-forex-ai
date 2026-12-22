@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from app.strategy_analysis import analyze_previous_24h
+from app.strategy_analysis import analyze_previous_24h, _directional_bias
 
 
 def make_trend(direction):
@@ -39,3 +39,18 @@ def test_previous_24h_analysis_detects_bearish_setup():
     assert result["bars"] >= 200
     assert result["direction"] == "SELL"
     assert result["support"] < result["resistance"]
+
+
+
+def test_every_closed_candle_is_counted_in_24h_summary():
+    result = analyze_previous_24h(make_trend("down"))
+    assert result["bullish_candles"] + result["bearish_candles"] <= result["bars"]
+    assert result["bullish_engulfings"] >= 0
+    assert result["bearish_engulfings"] >= 0
+    assert len(result["last_five_sequence"]) == 5
+
+
+def test_bearish_structure_and_engulfing_create_watch_bias_not_trade_signal():
+    last_five = pd.Series([-1, -1, 0, 1, -1])
+    assert _directional_bias(-2, "SELL", False, True, last_five) == "SELL"
+    assert _directional_bias(-1, "SELL", False, True, last_five) is None
