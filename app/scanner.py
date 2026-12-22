@@ -14,7 +14,7 @@ from app.storage import SignalStore
 
 
 class Scanner:
-    TIMEFRAMES = ["1min", "5min", "15min", "1h", "4h"]
+    TIMEFRAMES = ["5min", "15min", "1h", "4h"]
     HORIZON_INTERVALS = {"5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
 
     def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int):
