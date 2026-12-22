@@ -3,7 +3,7 @@ import logging
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
-from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, WebAppInfo
 
 from app.scanner import Scanner
 from app.storage import SignalStore
@@ -30,6 +30,7 @@ MARKET_MENU = ReplyKeyboardMarkup(keyboard=[
     [KeyboardButton(text=MARKET_BUTTONS[6]), KeyboardButton(text=MARKET_BUTTONS[7])],
     [KeyboardButton(text=MARKET_BUTTONS[8]), KeyboardButton(text=MARKET_BUTTONS[9])],
     [KeyboardButton(text="🔔 AUTO SIGNAL ON"), KeyboardButton(text="🔕 AUTO SIGNAL OFF")],
+    [KeyboardButton(text="🔔 TANLANGAN BOZORNI KUZATISH")],
     [KeyboardButton(text="📜 SIGNAL TARIXI"), KeyboardButton(text="📈 BOT HOLATI")],
 ], resize_keyboard=True)
 HORIZONS = {"5 daqiqa": "5m", "10 daqiqa": "10m", "30 daqiqa": "30m"}
@@ -39,27 +40,36 @@ HORIZON_MENU = ReplyKeyboardMarkup(keyboard=[
 ], resize_keyboard=True)
 
 
-def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
+def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "") -> Dispatcher:
     dp = Dispatcher()
+    market_menu = ReplyKeyboardMarkup(
+        keyboard=MARKET_MENU.keyboard + (
+            [[KeyboardButton(text="📊 MINI APP — GRAFIK", web_app=WebAppInfo(url=mini_app_url))]]
+            if mini_app_url else []
+        ),
+        resize_keyboard=True,
+    )
     cooldowns: dict[int, float] = {}
     pending_markets: dict[int, str] = {}
+    pending_horizons: dict[int, str] = {}
 
     @dp.message(CommandStart())
     async def start(message: Message):
         user_id = message.from_user.id if message.from_user else message.chat.id
         pending_markets.pop(user_id, None)
+        pending_horizons.pop(user_id, None)
         await message.answer(
             "Assalomu alaykum! BEK FOREX AI.\n"
             "Avval tahlil qilinadigan bozorni tanlang.\n"
             "🥇 Asosiy bozor: XAU/USD Gold.",
-            reply_markup=MARKET_MENU,
+            reply_markup=market_menu,
         )
 
     async def run_scan(message: Message, symbol: str, horizon: str):
         user_id = message.from_user.id if message.from_user else message.chat.id
         now = asyncio.get_running_loop().time()
         if now - cooldowns.get(user_id, 0) < 30:
-            await message.answer("Keyingi tahlildan oldin 30 soniya kuting.", reply_markup=MARKET_MENU)
+            await message.answer("Keyingi tahlildan oldin 30 soniya kuting.", reply_markup=market_menu)
             return
         cooldowns[user_id] = now
         status = await message.answer(
@@ -74,22 +84,23 @@ def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
                 await message.answer_photo(
                     BufferedInputFile(scanner.last_chart, filename=f"{symbol.replace('/', '_')}_{horizon}.png"),
                     caption=f"📊 {symbol} — {horizon} bozor grafigi",
-                    reply_markup=MARKET_MENU,
+                    reply_markup=market_menu,
                 )
             else:
-                await message.answer("Yangi tahlil uchun bozorni tanlang.", reply_markup=MARKET_MENU)
+                await message.answer("Yangi tahlil uchun bozorni tanlang.", reply_markup=market_menu)
         except Exception:
             log.exception("Manual scan failed for %s (%s)", symbol, horizon)
             await status.edit_text(
                 "⚠️ Hozir ishonchli tahlil olishning imkoni bo‘lmadi. "
                 "Market-data API limiti yoki ulanishini tekshirish kerak."
             )
-            await message.answer("Boshqa bozorni tanlashingiz mumkin.", reply_markup=MARKET_MENU)
+            await message.answer("Boshqa bozorni tanlashingiz mumkin.", reply_markup=market_menu)
 
     @dp.message(F.text.in_(set(MARKETS.keys())))
     async def market_selected(message: Message):
         user_id = message.from_user.id if message.from_user else message.chat.id
         pending_markets[user_id] = MARKETS[message.text]
+        pending_horizons.pop(user_id, None)
         await message.answer(
             f"Tanlangan bozor: {MARKETS[message.text]}\n\n"
             "Qancha muddatlik savdo uchun tahlil qilay?",
@@ -100,39 +111,55 @@ def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
     async def choose_market_again(message: Message):
         user_id = message.from_user.id if message.from_user else message.chat.id
         pending_markets.pop(user_id, None)
-        await message.answer("Bozorni tanlang:", reply_markup=MARKET_MENU)
+        pending_horizons.pop(user_id, None)
+        await message.answer("Bozorni tanlang:", reply_markup=market_menu)
 
     @dp.message(F.text.in_(set(HORIZONS.keys())))
     async def horizon_selected(message: Message):
         user_id = message.from_user.id if message.from_user else message.chat.id
         symbol = pending_markets.get(user_id)
         if not symbol:
-            await message.answer("Avval bozorni tanlang:", reply_markup=MARKET_MENU)
+            await message.answer("Avval bozorni tanlang:", reply_markup=market_menu)
             return
+        pending_horizons[user_id] = HORIZONS[message.text]
         await run_scan(message, symbol, HORIZONS[message.text])
+
+    @dp.message(F.text == "🔔 TANLANGAN BOZORNI KUZATISH")
+    async def subscribe_selected(message: Message):
+        user_id = message.from_user.id if message.from_user else message.chat.id
+        symbol = pending_markets.get(user_id)
+        horizon = pending_horizons.get(user_id)
+        if not symbol or not horizon:
+            await message.answer("Avval bozor va timeframe tanlab, bir marta tahlil qiling.", reply_markup=market_menu)
+            return
+        store.subscribe(message.chat.id, symbol, horizon)
+        await message.answer(
+            f"🔔 Kuzatuv yoqildi: {symbol} · {horizon}. Faqat yangi tasdiqlangan signal bo‘lsa xabar keladi.",
+            reply_markup=market_menu,
+        )
 
     @dp.message(F.text == "🔔 AUTO SIGNAL ON")
     async def auto_on(message: Message):
-        store.subscribe(message.chat.id)
+        store.subscribe(message.chat.id, "XAU/USD", "15m")
         await message.answer(
-            "✅ XAU/USD bo‘yicha tasdiqlangan avtomatik signal xabarlari yoqildi.",
-            reply_markup=MARKET_MENU,
+            "✅ XAU/USD · 15m bo‘yicha tasdiqlangan avtomatik signal xabarlari yoqildi.",
+            reply_markup=market_menu,
         )
 
     @dp.message(F.text == "🔕 AUTO SIGNAL OFF")
     async def auto_off(message: Message):
         store.unsubscribe(message.chat.id)
-        await message.answer("🔕 Avtomatik signal xabarlari o‘chirildi.", reply_markup=MARKET_MENU)
+        await message.answer("🔕 Avtomatik signal xabarlari o‘chirildi.", reply_markup=market_menu)
 
     @dp.message(F.text == "📜 SIGNAL TARIXI")
     async def history(message: Message):
         rows = store.recent(10)
         if not rows:
-            await message.answer("Hozircha tahlil tarixi bo‘sh.", reply_markup=MARKET_MENU)
+            await message.answer("Hozircha tahlil tarixi bo‘sh.", reply_markup=market_menu)
             return
         await message.answer(
             "\n".join(f"#{r[0]} {r[1]} {r[2]} ({r[3]}/100) — {r[4][:16]}" for r in rows),
-            reply_markup=MARKET_MENU,
+            reply_markup=market_menu,
         )
 
     @dp.message(F.text == "📈 BOT HOLATI")
@@ -141,10 +168,11 @@ def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
         last = rows[0][4] if rows else "hali skan bo‘lmagan"
         await message.answer(
             "🟢 Bot jarayoni ishlayapti.\n"
-            "Avtomatik monitoring: XAU/USD, har 15 daqiqada.\n"
+            "Avtomatik monitoring: tanlangan bozor va timeframe'lar.\n"
             f"Oxirgi tahlil: {last}\n"
-            f"Avto-xabar obunachilari: {len(store.subscribers())}",
-            reply_markup=MARKET_MENU,
+            f"Faol chatlar: {len(store.subscribers())}\n"
+            f"Faol kuzatuvlar: {len(store.subscriptions())}",
+            reply_markup=market_menu,
         )
 
     @dp.message(Command("signal"))
@@ -157,35 +185,49 @@ def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-    last_alert_direction = None
+    last_alert_direction: dict[tuple[str, str], str | None] = {}
     while True:
         try:
-            result = await scanner.scan("XAU/USD", horizon="15m")
-            direction = "BUY" if "🟢 BUY" in result else "SELL" if "🔴 SELL" in result else None
-            if direction is None:
-                last_alert_direction = None
-            elif direction != last_alert_direction:
-                for chat_id in store.subscribers():
-                    try:
-                        await bot.send_message(chat_id, "🔔 BEK FOREX AI — YANGI XAU/USD SIGNAL\n\n" + result)
-                        if scanner.last_chart:
-                            from aiogram.types import BufferedInputFile
-                            await bot.send_photo(
+            subscriptions = store.subscriptions()
+            pairs = sorted({(symbol, horizon) for _, symbol, horizon in subscriptions})
+            for symbol, horizon in pairs:
+                try:
+                    result = await scanner.scan(symbol, horizon=horizon)
+                    direction = "BUY" if "🟢 BUY" in result else "SELL" if "🔴 SELL" in result else None
+                    key = (symbol, horizon)
+                    if direction is None:
+                        last_alert_direction[key] = None
+                        continue
+                    if direction == last_alert_direction.get(key):
+                        continue
+                    for chat_id, sub_symbol, sub_horizon in subscriptions:
+                        if (sub_symbol, sub_horizon) != key:
+                            continue
+                        try:
+                            await bot.send_message(
                                 chat_id,
-                                BufferedInputFile(scanner.last_chart, filename="XAU_USD_auto.png"),
-                                caption="📊 XAU/USD — 15m grafik",
+                                f"🔔 BEK FOREX AI — YANGI {symbol} · {horizon} SIGNAL\n\n" + result,
                             )
-                    except Exception:
-                        log.exception("Could not notify Telegram chat %s", chat_id)
-                last_alert_direction = direction
+                            if scanner.last_chart:
+                                from aiogram.types import BufferedInputFile
+                                await bot.send_photo(
+                                    chat_id,
+                                    BufferedInputFile(scanner.last_chart, filename=f"{symbol.replace('/', '_')}_{horizon}_auto.png"),
+                                    caption=f"📊 {symbol} — {horizon} grafik",
+                                )
+                        except Exception:
+                            log.exception("Could not notify Telegram chat %s", chat_id)
+                    last_alert_direction[key] = direction
+                except Exception:
+                    log.exception("Scheduled scan failed for %s (%s)", symbol, horizon)
         except Exception:
-            log.exception("Scheduled XAU/USD scan failed")
-        await asyncio.sleep(15 * 60)
+            log.exception("Scheduled subscription scan loop failed")
+        await asyncio.sleep(60)
 
 
-async def run_bot(token: str, scanner: Scanner, store: SignalStore):
+async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
     bot = Bot(token=token)
-    dp = build_dispatcher(scanner, store)
+    dp = build_dispatcher(scanner, store, mini_app_url)
     auto_task = asyncio.create_task(_auto_scan_loop(bot, scanner, store))
     try:
         await dp.start_polling(bot)

@@ -29,3 +29,69 @@ class TwelveDataClient:
             df[col] = pd.to_numeric(df[col], errors="coerce")
         df = df.dropna(subset=["open", "high", "low", "close"])
         return df.sort_values("datetime").reset_index(drop=True)
+
+
+class HybridMarketDataClient:
+    """Prefer the user's MT5 broker feed when configured; otherwise use Twelve Data."""
+
+    INTERVALS = {
+        "1min": "1m", "5min": "5m", "10min": "10m", "15min": "15m",
+        "30min": "30m", "1h": "1h", "4h": "4h", "1day": "1d",
+        "1week": "1w", "1month": "1mo",
+    }
+
+    def __init__(self, fallback: TwelveDataClient, bridge_url: str = "", bridge_token: str = ""):
+        self.fallback = fallback
+        self.bridge_url = bridge_url.rstrip("/")
+        self.bridge_token = bridge_token
+
+    @property
+    def mt5_enabled(self) -> bool:
+        return bool(self.bridge_url and self.bridge_token)
+
+    async def _bridge_get(self, path: str, params: dict | None = None):
+        headers = {"Authorization": f"Bearer {self.bridge_token}"}
+        try:
+            async with httpx.AsyncClient(timeout=12) as client:
+                response = await client.get(self.bridge_url + path, params=params, headers=headers)
+                response.raise_for_status()
+                return response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise MarketDataError(f"MT5 bridge bilan aloqa xatosi: {exc}") from exc
+
+    async def candles(self, symbol: str, interval: str, outputsize: int = 250) -> pd.DataFrame:
+        if not self.mt5_enabled:
+            if interval == "10min":
+                raw = await self.fallback.candles(symbol, "5min", min(outputsize * 2 + 10, 5000))
+                raw["datetime"] = pd.to_datetime(raw["datetime"], utc=True, errors="coerce")
+                raw = raw.dropna(subset=["datetime"]).set_index("datetime")
+                frame = raw.resample("10min", origin="epoch", label="left", closed="left").agg({
+                    "open": "first", "high": "max", "low": "min", "close": "last"
+                }).dropna()
+                if not frame.empty and frame.index[-1] + pd.Timedelta(minutes=10) > pd.Timestamp.now(tz="UTC"):
+                    frame = frame.iloc[:-1]
+                return frame.tail(outputsize).reset_index()
+            return await self.fallback.candles(symbol, interval, outputsize)
+        timeframe = self.INTERVALS.get(interval)
+        if not timeframe:
+            raise MarketDataError(f"MT5 timeframe qo‘llab-quvvatlanmaydi: {interval}")
+        payload = await self._bridge_get("/api/candles", {
+            "symbol": symbol, "timeframe": timeframe, "limit": min(max(outputsize, 50), 2000)
+        })
+        frame = pd.DataFrame(payload.get("candles", []))
+        if frame.empty:
+            raise MarketDataError("MT5 bridge yopilgan shamlarni qaytarmadi.")
+        frame["datetime"] = pd.to_datetime(frame["datetime"], utc=True, errors="coerce")
+        for col in ("open", "high", "low", "close"):
+            frame[col] = pd.to_numeric(frame[col], errors="coerce")
+        return frame.dropna(subset=["datetime", "open", "high", "low", "close"]).sort_values("datetime").reset_index(drop=True)
+
+    async def quote(self, symbol: str) -> dict | None:
+        if not self.mt5_enabled:
+            return None
+        return await self._bridge_get("/api/quote", {"symbol": symbol})
+
+    async def health(self) -> dict:
+        if not self.mt5_enabled:
+            return {"configured": False, "source": "Twelve Data fallback"}
+        return await self._bridge_get("/health")

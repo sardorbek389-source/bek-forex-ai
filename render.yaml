@@ -1,7 +1,8 @@
 services:
-  - type: worker
+  - type: web
     name: bek-forex-ai
     runtime: python
+    healthCheckPath: /healthz
     plan: starter
     buildCommand: pip install -r requirements.txt
     startCommand: python -m app.main
@@ -23,3 +24,9 @@ services:
         value: "80"
       - key: DATABASE_PATH
         value: /var/data/bek_forex.sqlite3
+      - key: MINI_APP_URL
+        sync: false
+      - key: MT5_BRIDGE_URL
+        sync: false
+      - key: MT5_BRIDGE_TOKEN
+        sync: false

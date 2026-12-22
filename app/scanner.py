@@ -24,10 +24,32 @@ class Scanner:
         decimals = 3 if "JPY" in symbol else 2 if symbol in ("XAU/USD", "XAG/USD") else 5
         return f"{value:.{decimals}f}"
 
+    @staticmethod
+    def _closed_candles(df: pd.DataFrame, interval: str) -> pd.DataFrame:
+        durations = {
+            "1min": pd.Timedelta(minutes=1), "5min": pd.Timedelta(minutes=5),
+            "15min": pd.Timedelta(minutes=15), "30min": pd.Timedelta(minutes=30),
+            "1h": pd.Timedelta(hours=1), "4h": pd.Timedelta(hours=4),
+        }
+        duration = durations.get(interval)
+        if duration is None or df.empty or "datetime" not in df.columns:
+            return df
+        result = df.copy()
+        result["datetime"] = pd.to_datetime(result["datetime"], utc=True, errors="coerce")
+        result = result.dropna(subset=["datetime"])
+        if result.empty:
+            return result
+        now = pd.Timestamp.now(tz="UTC")
+        last_start = result["datetime"].iloc[-1]
+        if last_start + duration > now:
+            result = result.iloc[:-1]
+        return result.reset_index(drop=True)
+
     async def _ten_minute_candles(self, symbol: str):
         # Twelve Data's common intraday intervals do not include 10 minutes.
         # Build real 10m OHLC candles from 5m candles, aligned to UTC epoch.
         raw = await self.market.candles(symbol, "5min", outputsize=500)
+        raw = self._closed_candles(raw, "5min")
         if "datetime" not in raw.columns:
             raise MarketDataError("10m shamlarini tuzish uchun vaqt ustuni topilmadi.")
         data = raw.copy()
@@ -54,6 +76,7 @@ class Scanner:
         results, frames = {}, {}
         for timeframe in self.timeframes:
             df = await self.market.candles(symbol, timeframe, outputsize=220)
+            df = self._closed_candles(df, timeframe)
             if len(df) < 205:
                 raise MarketDataError(f"{timeframe}: tahlil uchun shamlar yetarli emas ({len(df)}).")
             frames[timeframe] = df
@@ -66,6 +89,7 @@ class Scanner:
             selected_df = frames[selected_interval]
         else:
             selected_df = await self.market.candles(symbol, selected_interval, outputsize=220)
+            selected_df = self._closed_candles(selected_df, selected_interval)
             if len(selected_df) < 205:
                 raise MarketDataError(f"{horizon}: tahlil uchun shamlar yetarli emas ({len(selected_df)}).")
         selected = analyze_timeframe(selected_df)
@@ -74,7 +98,7 @@ class Scanner:
         # Use the selected trading horizon for the actual entry confirmation.
         price = selected["close"]
         atr = selected["atr"]
-        levels = support_resistance(selected_df)
+        levels = support_resistance(selected_df, lookback=20)
         buffer = max(0.15 * atr, price * 0.00005) if atr and atr > 0 else price * 0.0001
         buy_trigger = levels["resistance"] + buffer
         sell_trigger = levels["support"] - buffer
@@ -95,7 +119,7 @@ class Scanner:
             if selected["direction"] != "SELL" or price >= sell_trigger:
                 direction, reason = "WAIT", "SELL uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
         else:
-            direction, reason = "WAIT", "Timeframe yo‘nalishlari bir-biriga mos emas."
+            direction, reason = "WAIT", (combined.get("reasons") or ["Timeframe yo‘nalishlari bir-biriga mos emas."])[0]
 
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
             reason = reason + " Volatillik yuqori: riskni kamaytirish kerak."
