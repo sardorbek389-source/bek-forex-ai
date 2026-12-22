@@ -279,22 +279,28 @@ class Scanner:
             direction = "WAIT"
             reason += " Risk filtri: ATR/price yuqori, shuning uchun signal bloklandi."
 
-        entry = sl = tp = None
+        entry = sl = tp1 = tp2 = tp3 = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
             entry = price
             stop_distance = max(1.5 * atr, price * 0.0005)
             if direction == "BUY":
-                sl, tp = entry - stop_distance, entry + 1.5 * stop_distance
+                sl = entry - stop_distance
+                tp1, tp2, tp3 = (entry + stop_distance, entry + 1.5 * stop_distance,
+                                entry + 2.0 * stop_distance)
             else:
-                sl, tp = entry + stop_distance, entry - 1.5 * stop_distance
+                sl = entry + stop_distance
+                tp1, tp2, tp3 = (entry - stop_distance, entry - 1.5 * stop_distance,
+                                entry - 2.0 * stop_distance)
 
         fmt = lambda x: self._fmt(float(x), symbol)
         if direction == "BUY":
-            rows = [f"🥇 {symbol}", "", f"🟢 BUY — {fmt(entry)}", f"Risk: {risk_label}",
-                    f"SL: {fmt(sl)}", f"TP: {fmt(tp)}", "", f"Sabab: {reason}"]
+            rows = [f"🥇 {symbol}", "", f"🟢 BUY — Entry: {fmt(entry)}", f"Risk: {risk_label}",
+                    f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}",
+                    f"TP3: {fmt(tp3)}", "", f"Sabab: {reason}"]
         elif direction == "SELL":
-            rows = [f"🥇 {symbol}", "", f"🔴 SELL — {fmt(entry)}", f"Risk: {risk_label}",
-                    f"SL: {fmt(sl)}", f"TP: {fmt(tp)}", "", f"Sabab: {reason}"]
+            rows = [f"🥇 {symbol}", "", f"🔴 SELL — Entry: {fmt(entry)}", f"Risk: {risk_label}",
+                    f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}",
+                    f"TP3: {fmt(tp3)}", "", f"Sabab: {reason}"]
         else:
             rows = [f"🥇 {symbol}", "", "🟡 WAIT — hozir kirmang",
                     f"Risk: {risk_label}", "", f"Sabab: {reason}"]
@@ -335,7 +341,7 @@ class Scanner:
             "fib_382": strategy["fib_382"], "fib_618": strategy["fib_618"],
         }
         self.last_chart = self._make_chart(
-            history_24h, symbol, chart_levels, entry, sl, tp, buy_trigger, sell_trigger, "24h strategy"
+            history_24h, symbol, chart_levels, entry, sl, tp1, buy_trigger, sell_trigger, "24h strategy"
         )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message

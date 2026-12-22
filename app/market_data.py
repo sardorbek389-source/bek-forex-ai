@@ -30,7 +30,13 @@ class TwelveDataClient:
         ttl = self.CACHE_TTL.get(interval, 30)
         if cached:
             cached_at, cached_frame = cached
-            if now - cached_at < ttl and len(cached_frame) >= outputsize:
+            # Some feeds legitimately return fewer rows than requested (history
+            # depth, weekends, or symbol availability). Requiring the full requested
+            # outputsize here caused the bot to bypass its cache on every scan and
+            # burn API credits until the provider rate-limited it.
+            if now - cached_at < ttl and not cached_frame.empty:
+                # Return the available rows; the scanner validates the minimum
+                # candle count and reports a precise data-depth error if needed.
                 return cached_frame.tail(outputsize).copy()
 
         if now < self._rate_limited_until:
