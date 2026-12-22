@@ -64,9 +64,9 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         evidence.append("MACD bearish momentum")
 
     rsi_value = float(rsi.iloc[-1])
-    if macd.iloc[-1] > macd_signal.iloc[-1] and rsi_value >= 52:
+    if macd.iloc[-1] > macd_signal.iloc[-1] and 52 <= rsi_value < 70:
         momentum_vote = 1
-    elif macd.iloc[-1] < macd_signal.iloc[-1] and rsi_value <= 48:
+    elif macd.iloc[-1] < macd_signal.iloc[-1] and 30 < rsi_value <= 48:
         momentum_vote = -1
     if 52 <= rsi_value < 70:
         score += 1
