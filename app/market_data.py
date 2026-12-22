@@ -12,13 +12,14 @@ class MarketDataError(RuntimeError):
 class TwelveDataClient:
     BASE_URL = "https://api.twelvedata.com/time_series"
 
-    # Keep recent candles in memory so manual and scheduled scans share API calls.
-    # TTLs are deliberately shorter than each candle interval.
-    CACHE_TTL = {"1min": 20, "5min": 45, "15min": 90, "30min": 120, "1h": 180, "4h": 240}
+    # Cache closed candles for most of their interval. Higher-timeframe candles
+    # do not change every scan, so refetching them wastes API credits.
+    CACHE_TTL = {"1min": 45, "5min": 240, "15min": 720, "30min": 1440, "1h": 3000, "4h": 12000}
 
     def __init__(self, api_key: str):
         self.api_key = api_key
         self._cache: dict[tuple[str, str], tuple[float, pd.DataFrame]] = {}
+        self._rate_limited_until = 0.0
 
     async def candles(self, symbol: str, interval: str, outputsize: int = 250) -> pd.DataFrame:
         if not self.api_key:
@@ -32,6 +33,12 @@ class TwelveDataClient:
             if now - cached_at < ttl and len(cached_frame) >= outputsize:
                 return cached_frame.tail(outputsize).copy()
 
+        if now < self._rate_limited_until:
+            remaining = max(1, int(self._rate_limited_until - now))
+            raise MarketDataError(
+                f"Twelve Data vaqtinchalik rate-limit holatida. {remaining} soniyadan keyin qayta urinib ko‘ring."
+            )
+
         params = {"symbol": symbol, "interval": interval, "outputsize": outputsize,
                   "apikey": self.api_key, "format": "JSON", "timezone": "UTC"}
         try:
@@ -42,14 +49,23 @@ class TwelveDataClient:
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
             if status == 429:
+                self._rate_limited_until = time.monotonic() + 900
                 raise MarketDataError(
-                    "Twelve Data API limiti tugadi (HTTP 429). Biroz kuting yoki yuqoriroq API limitidan foydalaning."
+                    "Twelve Data API limiti (HTTP 429). Yangi so‘rovlar 15 daqiqaga to‘xtatildi; API kvotasi yoki tarifini tekshiring."
                 ) from exc
             raise MarketDataError(f"Market-data serveri HTTP {status} xatosini qaytardi.") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise MarketDataError(f"Market-data serveriga ulanish xatosi: {exc}") from exc
+        # Twelve Data may return quota errors in a JSON body with HTTP 200.
+        api_code = str(payload.get("code", ""))
+        api_message = str(payload.get("message", ""))
+        if api_code == "429" or "run out of api" in api_message.lower() or "api credits" in api_message.lower():
+            self._rate_limited_until = time.monotonic() + 900
+            raise MarketDataError(
+                "Twelve Data API kredit/so‘rov limiti tugadi. 15 daqiqa so‘rovlar to‘xtatildi; kvota va tarifni tekshiring."
+            )
         if payload.get("status") == "error" or "values" not in payload:
-            raise MarketDataError(payload.get("message", "Bozor ma'lumoti topilmadi."))
+            raise MarketDataError(api_message or "Bozor ma'lumoti topilmadi.")
         df = pd.DataFrame(payload["values"])
         for col in ("open", "high", "low", "close"):
             df[col] = pd.to_numeric(df[col], errors="coerce")
