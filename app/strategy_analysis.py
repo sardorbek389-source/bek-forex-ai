@@ -1,7 +1,19 @@
-"""Evidence-based analysis of the previous 24 hours of closed 5-minute candles."""
+"""Evidence-based analysis of every closed 5-minute candle in the previous 24 hours."""
 import pandas as pd
 
 from app.analysis_engine import _rsi
+
+
+def _directional_bias(score: int, structure: str, bullish_engulf: bool,
+                      bearish_engulf: bool, last_five: pd.Series) -> str | None:
+    """A directional watch bias is weaker than a trade signal; entry filters still apply."""
+    up_count = int((last_five > 0).sum())
+    down_count = int((last_five < 0).sum())
+    if score >= 2 and structure == "BUY" and (bullish_engulf or up_count >= 3):
+        return "BUY"
+    if score <= -2 and structure == "SELL" and (bearish_engulf or down_count >= 3):
+        return "SELL"
+    return None
 
 
 def analyze_previous_24h(df: pd.DataFrame) -> dict:
@@ -59,22 +71,27 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         evidence.append(f"RSI {rsi_value:.1f}: overbought — BUYni quvib kirmaslik")
     elif rsi_value <= 30:
         evidence.append(f"RSI {rsi_value:.1f}: oversold — SELLni quvib kirmaslik")
+    else:
+        evidence.append(f"RSI {rsi_value:.1f}: momentum neytral")
 
+    # Compare the latest 3-hour swing with the preceding 3-hour swing.
     recent = window.tail(36)
     prior_swing = window.iloc[-72:-36]
+    structure = "NEUTRAL"
     if len(prior_swing) >= 20:
         rh, rl = float(recent.high.max()), float(recent.low.min())
         ph, pl = float(prior_swing.high.max()), float(prior_swing.low.min())
         if rh > ph and rl > pl:
             score += 2
+            structure = "BUY"
             evidence.append("Structure: Higher High + Higher Low (bullish)")
         elif rh < ph and rl < pl:
             score -= 2
+            structure = "SELL"
             evidence.append("Structure: Lower High + Lower Low (bearish)")
         else:
             evidence.append("Structure: range/transition — aniq HH-HL yoki LH-LL yo‘q")
 
-    # BOS: last fully closed 5m candle must close beyond the preceding 20-candle range.
     prior20 = window.iloc[-21:-1]
     if len(prior20) == 20:
         prior_high, prior_low = float(prior20.high.max()), float(prior20.low.min())
@@ -97,27 +114,41 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
             score += 1
             evidence.append("Liquidity sweep: pastki likvidlik olindi, narx qayta yuqorida yopildi")
 
-    if len(window) >= 2:
-        prev = window.iloc[-2]
-        bullish_engulf = last.close > last.open and prev.close < prev.open and last.close >= prev.open and last.open <= prev.close
-        bearish_engulf = last.close < last.open and prev.close > prev.open and last.open >= prev.open and last.close <= prev.close
-        candle_range = max(float(last.high-last.low), 1e-9)
-        body_ratio = abs(float(last.close-last.open)) / candle_range
-        if bullish_engulf:
-            score += 1
-            evidence.append("Candlestick: bullish engulfing")
-        elif bearish_engulf:
-            score -= 1
-            evidence.append("Candlestick: bearish engulfing")
-        elif body_ratio >= .65 and last.close > last.open:
-            score += 1
-            evidence.append("Candlestick: kuchli bullish impuls")
-        elif body_ratio >= .65 and last.close < last.open:
-            score -= 1
-            evidence.append("Candlestick: kuchli bearish impuls")
+    # Evaluate each closed candle against the previous candle, not just the final chart image.
+    candle_sign = (window.close > window.open).astype(int) - (window.close < window.open).astype(int)
+    bullish_engulf = bearish_engulf = False
+    bullish_engulfs = bearish_engulfs = 0
+    for i in range(1, len(window)):
+        prev, cur = window.iloc[i - 1], window.iloc[i]
+        bull = (cur.close > cur.open and prev.close < prev.open
+                and cur.close >= prev.open and cur.open <= prev.close)
+        bear = (cur.close < cur.open and prev.close > prev.open
+                and cur.open >= prev.open and cur.close <= prev.close)
+        bullish_engulfs += int(bull)
+        bearish_engulfs += int(bear)
+        if i == len(window) - 1:
+            bullish_engulf, bearish_engulf = bull, bear
 
-    # Lower the old overly restrictive threshold from +/-4 to +/-3, while
-    # retaining trend + MACD agreement and avoiding exhausted RSI entries.
+    candle_range = (window.high - window.low).clip(lower=1e-9)
+    body_ratio = (window.close - window.open).abs() / candle_range
+    bullish_impulses = int(((candle_sign > 0) & (body_ratio >= .65)).sum())
+    bearish_impulses = int(((candle_sign < 0) & (body_ratio >= .65)).sum())
+    bullish_count = int((candle_sign > 0).sum())
+    bearish_count = int((candle_sign < 0).sum())
+    last_five = candle_sign.tail(5)
+    if bullish_engulf:
+        score += 1
+        evidence.append("Oxirgi yopilgan sham: bullish engulfing")
+    elif bearish_engulf:
+        score -= 1
+        evidence.append("Oxirgi yopilgan sham: bearish engulfing")
+    elif body_ratio.iloc[-1] >= .65 and last.close > last.open:
+        score += 1
+        evidence.append("Oxirgi yopilgan sham: kuchli bullish impuls")
+    elif body_ratio.iloc[-1] >= .65 and last.close < last.open:
+        score -= 1
+        evidence.append("Oxirgi yopilgan sham: kuchli bearish impuls")
+
     direction = "BUY" if score >= 3 else "SELL" if score <= -3 else "WAIT"
     if direction == "BUY" and not (current > ema20.iloc[-1] and macd.iloc[-1] > macd_signal.iloc[-1] and rsi_value < 70):
         direction = "WAIT"
@@ -126,10 +157,29 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         direction = "WAIT"
         evidence.append("Filter: SELL uchun EMA, MACD va RSI tasdig‘i to‘liq emas")
 
+    bias = _directional_bias(int(score), structure, bullish_engulf, bearish_engulf, last_five)
+    if direction == "WAIT" and bias:
+        evidence.append(
+            f"Watch bias: {bias} — structure va yopilgan shamlar shu tomonni qo‘llayapti; "
+            "bu hali entry signali emas."
+        )
+
+    evidence.append(
+        f"24h shamlar tekshiruvi: bullish {bullish_count}, bearish {bearish_count}; "
+        f"engulfing B/S {bullish_engulfs}/{bearish_engulfs}; "
+        f"kuchli impuls B/S {bullish_impulses}/{bearish_impulses}."
+    )
+    recent_sequence = "".join("↑" if x > 0 else "↓" if x < 0 else "·" for x in last_five)
+
     range_high, range_low = float(window.high.max()), float(window.low.min())
     span = max(range_high-range_low, 1e-9)
     return {
-        "direction": direction, "score": score, "bars": len(window),
+        "direction": direction, "bias": bias, "structure": structure,
+        "score": score, "bars": len(window),
+        "bullish_candles": bullish_count, "bearish_candles": bearish_count,
+        "bullish_engulfings": bullish_engulfs, "bearish_engulfings": bearish_engulfs,
+        "bullish_impulses": bullish_impulses, "bearish_impulses": bearish_impulses,
+        "last_five_sequence": recent_sequence,
         "start": str(window.datetime.iloc[0]), "end": str(end),
         "price": current, "support": float(previous.low.min()),
         "resistance": float(previous.high.max()), "atr": float(atr.iloc[-1]),

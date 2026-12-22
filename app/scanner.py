@@ -123,35 +123,48 @@ class Scanner:
             volatility_pct = (atr / price) * 100
             risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
 
-        candidate = strategy["direction"]
+        # A 24h watch bias may be directional even while its strict trade score is WAIT.
+        # It only creates a candidate; 1h/4h, 15m and the selected entry candle must still agree.
+        candidate = strategy["direction"] if strategy["direction"] != "WAIT" else (strategy.get("bias") or "WAIT")
         higher_1h, higher_4h = results["1h"]["direction"], results["4h"]["direction"]
+        mid_15m = results["15min"]["direction"]
 
-        # The 4h chart is the primary trend filter; 1h may be neutral but may not oppose it.
         htf_buy_ok = "BUY" in (higher_1h, higher_4h) and "SELL" not in (higher_1h, higher_4h)
         htf_sell_ok = "SELL" in (higher_1h, higher_4h) and "BUY" not in (higher_1h, higher_4h)
+        mid_buy_ok = mid_15m != "SELL"
+        mid_sell_ok = mid_15m != "BUY"
+        last_entry = selected_df.iloc[-1]
+        bullish_entry_candle = float(last_entry.close) > float(last_entry.open)
+        bearish_entry_candle = float(last_entry.close) < float(last_entry.open)
         selected_buy_ok = (
             price > selected["ema20"] and selected["score"] >= 1
             and selected["adx"] >= 12 and selected["rsi"] < 72
+            and bullish_entry_candle
         )
         selected_sell_ok = (
             price < selected["ema20"] and selected["score"] <= -1
             and selected["adx"] >= 12 and selected["rsi"] > 28
+            and bearish_entry_candle
         )
 
         direction, reason = "WAIT", ""
         if candidate == "BUY":
             if not htf_buy_ok:
                 reason = f"24h BUY bias bor, lekin yuqori timeframe to‘liq mos emas (1h={higher_1h}, 4h={higher_4h})."
+            elif not mid_buy_ok:
+                reason = f"24h BUY bias va yuqori timeframe mos, lekin 15m SELL qarshiligi bor; kirish bloklandi."
             elif not selected_buy_ok:
-                reason = f"24h va 4h BUY bias mos; {horizon} entry tasdig‘i hali kuchsiz (score={selected['score']}, ADX={selected['adx']:.1f})."
+                reason = f"24h BUY bias mos; 15m={mid_15m}, ammo {horizon} yopilgan shamda EMA/score/ADX va bullish candle tasdig‘i to‘liq emas (score={selected['score']}, ADX={selected['adx']:.1f})."
             else:
                 direction = "BUY"
                 reason = f"24h BUY strategiyasi (score {strategy['score']}), 4h trend, 1h qarshilik qilmayapti va {horizon} entry tasdiqlandi."
         elif candidate == "SELL":
             if not htf_sell_ok:
                 reason = f"24h SELL bias bor, lekin yuqori timeframe to‘liq mos emas (1h={higher_1h}, 4h={higher_4h})."
+            elif not mid_sell_ok:
+                reason = f"24h SELL bias va yuqori timeframe mos, lekin 15m BUY qarshiligi bor; kirish bloklandi."
             elif not selected_sell_ok:
-                reason = f"24h va 4h SELL bias mos; {horizon} entry tasdig‘i hali kuchsiz (score={selected['score']}, ADX={selected['adx']:.1f})."
+                reason = f"SELL watch bias + 1h/4h tasdig‘i bor; 15m={mid_15m}, ammo {horizon} yopilgan shamda EMA/score/ADX va bearish candle tasdig‘i hali to‘liq emas (score={selected['score']}, ADX={selected['adx']:.1f})."
             else:
                 direction = "SELL"
                 reason = f"24h SELL strategiyasi (score {strategy['score']}), 4h trend, 1h qarshilik qilmayapti va {horizon} entry tasdiqlandi."
@@ -181,7 +194,8 @@ class Scanner:
                         "symbol": symbol, "proposed_direction": direction, "entry_timeframe": horizon,
                         "current_price": float(price),
                         "24h_strategy": {
-                            "direction": strategy["direction"], "score": strategy["score"],
+                            "direction": strategy["direction"], "watch_bias": strategy.get("bias"),
+                            "structure": strategy.get("structure"), "score": strategy["score"],
                             "bars": strategy["bars"], "rsi": strategy["rsi"],
                             "ema20": strategy["ema20"], "ema50": strategy["ema50"],
                             "atr": strategy["atr"], "high": strategy["range_high"],
@@ -193,6 +207,19 @@ class Scanner:
                             name: {key: results[name][key] for key in ("direction", "score", "close", "rsi", "adx", "ema20", "ema50", "ema200", "reasons")}
                             for name in ("1h", "4h")
                         },
+                        "15m_confirmation": {
+                            key: results["15min"][key]
+                            for key in ("direction", "score", "close", "rsi", "adx", "ema20", "reasons")
+                        },
+                        "closed_candle_audit": {
+                            "bullish": strategy.get("bullish_candles"),
+                            "bearish": strategy.get("bearish_candles"),
+                            "bullish_engulfings": strategy.get("bullish_engulfings"),
+                            "bearish_engulfings": strategy.get("bearish_engulfings"),
+                            "bullish_impulses": strategy.get("bullish_impulses"),
+                            "bearish_impulses": strategy.get("bearish_impulses"),
+                            "last_five_sequence": strategy.get("last_five_sequence"),
+                        },
                         "entry_timeframe_data": {
                             "direction": selected["direction"], "score": selected["score"],
                             "close": selected["close"], "rsi": selected["rsi"],
@@ -200,7 +227,9 @@ class Scanner:
                             "ema50": selected["ema50"], "reasons": selected["reasons"],
                         },
                         "last_24_hourly_ohlc": hourly.to_dict(orient="records"),
-                        "recent_5m_ohlc": recent_5m.to_dict(orient="records"),
+                        "all_closed_5m_ohlc_previous_24h": history_24h[["datetime", "open", "high", "low", "close"]].assign(
+                            datetime=history_24h["datetime"].astype(str)
+                        ).to_dict(orient="records"),
                         "risk_label": risk_label,
                     }
                     try:
@@ -248,15 +277,16 @@ class Scanner:
         rows.extend([
             "",
             f"📡 Data: {'MT5 broker feed' if getattr(self.market, 'mt5_enabled', False) else 'Twelve Data API'}",
-            f"🧭 1h: {higher_1h} | 4h: {higher_4h} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
+            f"🧭 1h: {higher_1h} | 4h: {higher_4h} | 15m: {mid_15m} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
             f"MTF confluence: {combined['confidence']}/100 (yutuq ehtimoli emas)",
             f"🤖 OpenAI reviewer: {(ai_review or {}).get('quality', 'not run')} — {(ai_review or {}).get('rationale', 'candidate signal yo‘q yoki API sozlanmagan')}",
             "🧠 OLDINGI 24 SOAT STRATEGIYA TAHLILI",
-            f"Yo‘nalish: {strategy['direction']} | Score: {strategy['score']} | Shamlar: {strategy['bars']}",
+            f"Yo‘nalish: {strategy['direction']} | Watch bias: {strategy.get('bias') or 'yo‘q'} | Structure: {strategy.get('structure', 'N/A')} | Score: {strategy['score']} | Shamlar: {strategy['bars']}",
             f"24h High: {fmt(strategy['range_high'])} | Low: {fmt(strategy['range_low'])}",
             f"Support: {fmt(strategy['support'])} | Resistance: {fmt(strategy['resistance'])}",
             f"EMA20: {fmt(strategy['ema20'])} | EMA50: {fmt(strategy['ema50'])} | RSI: {strategy['rsi']:.1f}",
             f"Fibonacci 38.2%: {fmt(strategy['fib_382'])} | 61.8%: {fmt(strategy['fib_618'])}",
+            f"Har bir yopilgan 5m sham tekshirildi: bullish {strategy.get('bullish_candles', 0)}, bearish {strategy.get('bearish_candles', 0)} | oxirgi 5 sham: {strategy.get('last_five_sequence', 'N/A')}",
             "Strategiya dalillari:",
         ])
         rows.extend(f"• {item}" for item in strategy["evidence"][:8])
