@@ -84,10 +84,10 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-    # Count confirmations only when a NEW closed 5m candle has arrived.
-    pending: dict[tuple[str, str], tuple[str, int, str]] = {}
-    last_alert_direction: dict[tuple[str, str], str] = {}
-    wait_scans_after_alert: dict[tuple[str, str], int] = {}
+    # The scanner already checks closed candles, MTF alignment, entry confirmation,
+    # independent strategy evidence and the OpenAI reviewer. Do not add a second
+    # two-candle gate here: it delayed valid alerts and could suppress them entirely.
+    last_alert: dict[tuple[str, str], tuple[str, str]] = {}
     last_processed_candle: dict[tuple[str, str], str] = {}
 
     while True:
@@ -110,55 +110,48 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         "SELL" if "🔴 SELL" in result else None
                     )
                     if direction is None:
-                        pending.pop(key, None)
-                        if key in last_alert_direction:
-                            wait_scans_after_alert[key] = wait_scans_after_alert.get(key, 0) + 1
-                            if wait_scans_after_alert[key] >= 2:
-                                last_alert_direction.pop(key, None)
-                                wait_scans_after_alert.pop(key, None)
+                        last_alert.pop(key, None)
+                        log.info("Gold scan %s: no confirmed setup on candle %s", symbol, candle_stamp)
                         continue
 
-                    # The scanner itself requires at least four distinct strategy
-                    # families; retain this defensive check before notifying.
                     reasons = getattr(scanner, "last_signal_reasons", [])
                     if len(reasons) < 4:
-                        log.warning("Gold candidate suppressed: only %s independent reasons", len(reasons))
-                        pending.pop(key, None)
+                        log.warning("Gold candidate suppressed: only %s evidence items", len(reasons))
                         continue
 
-                    wait_scans_after_alert[key] = 0
-                    old_direction, count, _ = pending.get(key, (None, 0, ""))
-                    count = count + 1 if old_direction == direction else 1
-                    pending[key] = (direction, count, candle_stamp)
-                    if count < 2 or direction == last_alert_direction.get(key):
+                    # One notification per confirmed setup. A fresh opposite signal,
+                    # or a later setup after a WAIT candle, can notify again.
+                    fingerprint = (direction, candle_stamp)
+                    previous = last_alert.get(key)
+                    if previous and previous[0] == direction:
                         continue
 
                     alert = (
                         "🔔 BEK GOLD AI — TASDIQLANGAN SIGNAL\n\n"
                         + result
-                        + "\n\nTasdiq: ikki xil yopilgan 5m sham + kamida 4 ta strategiya dalili + OpenAI."
+                        + "\n\nTasdiq: yopilgan 5m sham + 15m/1h/4h konteksti + "
+                          "kamida 4 ta dalil + OpenAI reviewer."
                     )
                     try:
                         await bot.send_message(chat_id, alert[:4090])
+                        log.info("Telegram Gold %s alert sent to chat %s", direction, chat_id)
                         if scanner.last_chart:
                             from aiogram.types import BufferedInputFile
                             await bot.send_photo(
                                 chat_id,
-                                BufferedInputFile(
-                                    scanner.last_chart,
-                                    filename="XAU_USD_5m_confirmed.png",
-                                ),
-                                caption="🥇 XAU/USD — tasdiqlangan Gold setup",
+                                BufferedInputFile(scanner.last_chart, filename="XAU_USD_confirmed.png"),
+                                caption="🥇 XAU/USD — tasdiqlangan setup xaritasi",
                             )
                     except Exception:
-                        log.exception("Could not send Gold alert to owner chat %s", chat_id)
+                        log.exception("Could not send Gold Telegram alert to owner chat %s", chat_id)
+                        continue
 
                     try:
                         sms_lines = [
                             line for line in result.splitlines()
-                            if line.startswith(("🟢 BUY", "🔴 SELL", "SL:", "TP:", "Sabab:"))
+                            if line.startswith(("🟢 BUY", "🔴 SELL", "SL:", "TP1:", "TP2:", "TP3:"))
                         ]
-                        sms_text = "BEK GOLD AI | " + " | ".join(sms_lines) + " | 2 closed-candle confirmations"
+                        sms_text = "BEK GOLD AI | " + " | ".join(sms_lines)
                         sent = await send_signal_sms(
                             sms_text,
                             recipients=settings.signal_sms_to,
@@ -171,18 +164,18 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         )
                         if sent:
                             log.info("Sent %s SMS alert(s) for Gold %s", sent, direction)
+                        else:
+                            log.info("No SMS recipient/provider configured; Telegram alert was sent.")
                     except Exception:
                         log.exception("Gold SMS notification failed")
 
-                    last_alert_direction[key] = direction
-                    pending.pop(key, None)
+                    last_alert[key] = fingerprint
                 except Exception:
-                    # Do not send noisy WAIT/error messages; retain details in logs.
                     log.exception("Gold scheduled scan failed")
         except Exception:
             log.exception("Gold auto-monitor loop failed")
 
-        await asyncio.sleep(60)
+        await asyncio.sleep(30)
 
 
 async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
