@@ -1,7 +1,8 @@
 services:
-  - type: worker
+  - type: web
     name: bek-forex-ai
     runtime: python
+    healthCheckPath: /healthz
     plan: starter
     buildCommand: pip install -r requirements.txt
     startCommand: python -m app.main
