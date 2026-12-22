@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     signal_timeframes: str = "1min,5min,15min,1h,4h"
     min_signal_confidence: int = 80
     scan_cooldown_seconds: int = 30
-    auto_scan_interval_seconds: int = 600
+    auto_scan_interval_seconds: int = 60
     database_path: str = "data/bek_forex.sqlite3"
     mini_app_url: str = ""
     mt5_bridge_url: str = ""
