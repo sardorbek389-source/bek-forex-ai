@@ -156,7 +156,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
         except Exception:
             log.exception("Gold auto-monitor loop failed")
 
-        await asyncio.sleep(max(30, settings.auto_scan_interval_seconds))
+        await asyncio.sleep(60)
 
 
 async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
