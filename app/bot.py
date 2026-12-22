@@ -220,8 +220,13 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         except Exception:
                             log.exception("Could not notify Telegram chat %s", chat_id)
                     try:
+                        sms_lines = [
+                            line for line in result.splitlines()
+                            if line.startswith(("🟢 BUY", "🔴 SELL", "SL:", "TP:", "Risk:"))
+                        ]
+                        sms_text = f"BEK FOREX AI: {symbol} {direction} {horizon}. " + " | ".join(sms_lines)
                         await send_signal_sms(
-                            result,
+                            sms_text,
                             account_sid=settings.twilio_account_sid,
                             auth_token=settings.twilio_auth_token,
                             from_number=settings.twilio_from_number,
