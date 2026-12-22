@@ -100,6 +100,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
     async def market_selected(message: Message):
         user_id = message.from_user.id if message.from_user else message.chat.id
         pending_markets[user_id] = MARKETS[message.text]
+        pending_horizons.pop(user_id, None)
         await message.answer(
             f"Tanlangan bozor: {MARKETS[message.text]}\n\n"
             "Qancha muddatlik savdo uchun tahlil qilay?",
@@ -110,6 +111,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
     async def choose_market_again(message: Message):
         user_id = message.from_user.id if message.from_user else message.chat.id
         pending_markets.pop(user_id, None)
+        pending_horizons.pop(user_id, None)
         await message.answer("Bozorni tanlang:", reply_markup=market_menu)
 
     @dp.message(F.text.in_(set(HORIZONS.keys())))
