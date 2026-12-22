@@ -20,7 +20,7 @@ async def send_signal_sms(
     recipient is configured. Callers should invoke this only after a new
     BUY/SELL signal has passed the scanner's confirmation filters.
     """
-    targets = [item.strip() for item in recipients.split(",") if item.strip()]
+    targets = [item.strip() for item in recipients.split(",") if item.strip()][:2]
     if not (account_sid and auth_token and from_number and targets):
         return 0
 
