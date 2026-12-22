@@ -98,7 +98,7 @@ class Scanner:
         # Use the selected trading horizon for the actual entry confirmation.
         price = selected["close"]
         atr = selected["atr"]
-        levels = support_resistance(selected_df)
+        levels = support_resistance(selected_df, lookback=20)
         buffer = max(0.15 * atr, price * 0.00005) if atr and atr > 0 else price * 0.0001
         buy_trigger = levels["resistance"] + buffer
         sell_trigger = levels["support"] - buffer
@@ -119,7 +119,7 @@ class Scanner:
             if selected["direction"] != "SELL" or price >= sell_trigger:
                 direction, reason = "WAIT", "SELL uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
         else:
-            direction, reason = "WAIT", "Timeframe yo‘nalishlari bir-biriga mos emas."
+            direction, reason = "WAIT", (combined.get("reasons") or ["Timeframe yo‘nalishlari bir-biriga mos emas."])[0]
 
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
             reason = reason + " Volatillik yuqori: riskni kamaytirish kerak."
