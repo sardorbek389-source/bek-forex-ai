@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#07111f">
+  <title>BEK FOREX AI</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    :root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,sans-serif;background:#07111f;color:#eaf2fb}
+    *{box-sizing:border-box}body{margin:0;padding:14px;background:radial-gradient(circle at 90% 0,#15314a 0,transparent 38%),#07111f}
+    header{display:flex;align-items:center;justify-content:space-between;margin:4px 0 14px}
+    .brand{font-weight:850;letter-spacing:1.5px;font-size:17px}.pill{font-size:11px;padding:6px 9px;border-radius:20px;background:#14283a;color:#9dc8e8}
+    .panel{background:#0d1c2b;border:1px solid #1c354b;border-radius:15px;padding:12px;margin-bottom:12px}
+    .row{display:flex;gap:8px;align-items:center;justify-content:space-between}.muted{color:#8ca4b8;font-size:12px}
+    select,button{border:1px solid #29445a;border-radius:10px;background:#12283a;color:#eaf2fb;padding:10px;font-size:13px}
+    select{min-width:48%}.tf{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px}
+    .tf button{white-space:nowrap;padding:8px 11px}.tf button.active{background:#087b75;border-color:#16c8b4}
+    #chart{height:360px;width:100%;overflow:hidden;border-radius:10px}
+    .quote{font-size:20px;font-weight:750}.status{font-size:12px;color:#8ca4b8}
+    .error{color:#ff9b9b}.footer{font-size:11px;color:#71899e;line-height:1.5}
+  </style>
+</head>
+<body>
+<header><div class="brand">BEK FOREX AI</div><span class="pill">LIVE CHART</span></header>
+<section class="panel">
+  <div class="row"><div><div class="muted">BOZOR</div><div class="quote" id="symbolTitle">XAU/USD</div></div><select id="symbol" aria-label="Bozor">
+    <option>XAU/USD</option><option>XAG/USD</option><option>EUR/USD</option><option>GBP/USD</option><option>USD/JPY</option><option>AUD/USD</option><option>USD/CAD</option><option>USD/CHF</option><option>NZD/USD</option><option>GBP/JPY</option>
+  </select></div>
+</section>
+<section class="panel">
+  <div class="tf" id="timeframes"></div>
+  <div id="chart"></div>
+  <div class="row" style="margin-top:10px"><span class="status" id="feed">Ma'lumot yuklanmoqda…</span><button id="refresh">Yangilash</button></div>
+</section>
+<div class="panel"><div class="muted">GRAFIK HOLATI</div><div id="state" style="margin-top:6px">Telegram sessiyasi tekshirilmoqda…</div></div>
+<p class="footer">Grafik ma'lumotlari broker/market-data feed'dan olinadi. Bu Mini App buyurtma joylamaydi va foyda kafolatlamaydi.</p>
+<script>
+(() => {
+  const tg=window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+  const initData=tg?.initData||"";
+  const frames=["1m","5m","10m","15m","30m","1h","4h","1d","1w","1mo"];
+  let selected="5m", chart, candleSeries, emaSeries, refreshTimer;
+  const $=id=>document.getElementById(id);
+  const symbol=$("symbol");
+  function setState(text,isError=false){$("state").textContent=text;$("state").className=isError?"error":""}
+  function initChart(){
+    chart=LightweightCharts.createChart($("chart"),{layout:{background:{type:"solid",color:"#0d1c2b"},textColor:"#a9bdce"},grid:{vertLines:{color:"#142a3d"},horzLines:{color:"#142a3d"}},rightPriceScale:{borderColor:"#29445a"},timeScale:{borderColor:"#29445a",timeVisible:true,secondsVisible:false},crosshair:{mode:LightweightCharts.CrosshairMode.Normal}});
+    candleSeries=chart.addSeries(LightweightCharts.CandlestickSeries,{upColor:"#20c997",downColor:"#ff657a",borderUpColor:"#20c997",borderDownColor:"#ff657a",wickUpColor:"#20c997",wickDownColor:"#ff657a"});
+    emaSeries=chart.addSeries(LightweightCharts.LineSeries,{color:"#f4c95d",lineWidth:1});
+    new ResizeObserver(()=>chart.applyOptions({width:$("chart").clientWidth})).observe($("chart"));
+  }
+  function renderFrames(){
+    $("timeframes").innerHTML="";
+    frames.forEach(tf=>{const b=document.createElement("button");b.textContent=tf;b.className=tf===selected?"active":"";b.onclick=()=>{selected=tf;renderFrames();load()};$("timeframes").appendChild(b)});
+  }
+  async function load(){
+    if(!initData){setState("Mini App faqat Telegram ichidan ochilganda ishlaydi.",true);return}
+    setState("Grafik yuklanmoqda…");
+    try{
+      const url="/api/miniapp/candles?symbol="+encodeURIComponent(symbol.value)+"&timeframe="+selected;
+      const response=await fetch(url,{headers:{"X-Telegram-Init-Data":initData}});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Ma'lumot olishda xato");
+      candleSeries.setData(data.candles);
+      const closes=data.candles.map(x=>x.close), ema=[];let prev;
+      closes.forEach((v,i)=>{prev=i===0?v:(v*2/21+prev*19/21);ema.push({time:data.candles[i].time,value:prev})});
+      emaSeries.setData(ema);chart.timeScale().fitContent();
+      $("symbolTitle").textContent=symbol.value;$("feed").textContent=data.source+" · "+selected;
+      setState(data.candles.length+" ta yopilgan sham yuklandi.");
+    }catch(e){setState(e.message,true);$("feed").textContent="Feed mavjud emas"}
+  }
+  $("refresh").onclick=load;symbol.onchange=load;
+  initChart();renderFrames();load();
+  refreshTimer=setInterval(load,60000);
+})();
+</script>
+</body></html>
