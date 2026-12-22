@@ -72,34 +72,33 @@ class Scanner:
         combined = combine_timeframes(results, self.threshold)
 
         # Use the selected trading horizon for the actual entry confirmation.
-        price = results["1min"]["close"]
+        price = selected["close"]
         atr = selected["atr"]
         levels = support_resistance(selected_df)
         buffer = max(0.15 * atr, price * 0.00005) if atr and atr > 0 else price * 0.0001
         buy_trigger = levels["resistance"] + buffer
         sell_trigger = levels["support"] - buffer
         direction = combined["direction"]
-        reason = f"{horizon} breakout, 1h/4h trend va past timeframe tasdig‘i tekshirildi."
+        reason = (f"{horizon} breakout, 1h/4h trend va past timeframe tasdig‘i tekshirildi. " "Entry va breakout bir xil timeframe narxidan hisoblandi.")
 
         risk_label = "HIGH"
         if atr and price > 0:
             volatility_pct = (atr / price) * 100
             risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
 
-        if risk_label == "HIGH":
-            direction, reason = "WAIT", "Volatillik juda yuqori — bozor xavfli, hozir kirmang."
-        elif selected["adx"] < 18:
-            direction, reason = "WAIT", "Trend kuchsiz — bozor noaniq."
-        elif selected["rsi"] >= 75 or selected["rsi"] <= 25:
-            direction, reason = "WAIT", "Narx haddan tashqari cho‘zilgan — qaytish xavfi yuqori."
+        if selected["adx"] < 18:
+            direction, reason = "WAIT", "Tanlangan timeframe'da trend kuchi yetarli emas (ADX < 18)."
         elif direction == "BUY":
             if selected["direction"] != "BUY" or price <= buy_trigger:
-                direction, reason = "WAIT", "BUY uchun tanlangan muddatda breakout tasdig‘i yo‘q."
+                direction, reason = "WAIT", "BUY uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
         elif direction == "SELL":
             if selected["direction"] != "SELL" or price >= sell_trigger:
-                direction, reason = "WAIT", "SELL uchun tanlangan muddatda breakout tasdig‘i yo‘q."
+                direction, reason = "WAIT", "SELL uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
         else:
             direction, reason = "WAIT", "Timeframe yo‘nalishlari bir-biriga mos emas."
+
+        if direction in ("BUY", "SELL") and risk_label == "HIGH":
+            reason = reason + " Volatillik yuqori: riskni kamaytirish kerak."
 
         entry = sl = tp = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
