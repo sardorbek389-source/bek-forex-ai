@@ -45,3 +45,12 @@ Deploy as a Background Worker using render.yaml. The Blueprint is configured wit
 
 ## Risk notice
 This is educational analysis software, not financial advice or an execution system. It does not place trades. Forex and gold trading can lose money, data may be delayed or unavailable, and market gaps/slippage can invalidate levels. No system can promise 100% or near-100% safety. Paper-test and independently verify every level before considering a trade. SQLite history on Render's ephemeral filesystem may be lost on redeploy unless persistent storage is configured.
+
+## Telegram Mini App + MetaTrader 5
+
+- The same service serves the Telegram Mini App at `/miniapp` and health at `/healthz`.
+- Set `MINI_APP_URL` to the public HTTPS URL ending in `/miniapp`; the bot then shows a Mini App launch button.
+- Set `MT5_BRIDGE_URL` and `MT5_BRIDGE_TOKEN` to use the authenticated read-only Windows MT5 bridge. If both are absent, Twelve Data is used as a clearly labelled fallback.
+- The Mini App validates Telegram `initData` server-side and offers 1m, 5m, 10m, 15m, 30m, 1h, 4h, 1d, 1w and 1mo charts.
+- The MT5 bridge is in `bridge/` and must run on Windows next to the logged-in MT5 terminal. Install `bridge/requirements-windows.txt`, set `MT5_BRIDGE_TOKEN`, then run `python bridge/mt5_bridge.py`. Keep it behind an authenticated HTTPS tunnel.
+- No order execution endpoints are included. Telegram alerts only; SMS is deferred.
