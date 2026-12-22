@@ -32,7 +32,7 @@ Python 3.11+:
 3. python -m app.main
 
 ## Render
-Deploy as a Background Worker using render.yaml. The Blueprint is configured with autoDeploy disabled so the first deployment can be reviewed. Add both required secrets in Render Environment before deploying.
+Deploy as a Web Service using render.yaml so the Telegram Mini App can be served over HTTPS. The Blueprint is configured with autoDeploy disabled so the first deployment can be reviewed. Add both required secrets in Render Environment before deploying.
 
 ## Telegram controls
 - /start — show menu
