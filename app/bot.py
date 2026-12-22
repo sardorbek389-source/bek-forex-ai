@@ -15,6 +15,36 @@ GOLD = "XAU/USD"
 HORIZON = "5m"
 
 
+def _brief_market_update(result: str, candidate: str | None = None, confirmations: int = 0) -> str:
+    """Send a compact closed-candle market readout without exposing internal WAIT state."""
+    lines = result.splitlines()
+    timeframe = next((line for line in lines if line.startswith("🧭 1h:")), "")
+    confidence = next((line for line in lines if line.startswith("MTF confluence:")), "")
+    strategy = next((line for line in lines if line.startswith("Yo‘nalish:")), "")
+    reason = next((line.removeprefix("Sabab: ").strip() for line in lines if line.startswith("Sabab:")), "")
+    if candidate in ("BUY", "SELL"):
+        side = "🟢 BUY" if candidate == "BUY" else "🔴 SELL"
+        status = f"{side} setup | yopilgan 5m sham tasdig‘i: {confirmations}/2"
+    else:
+        bias = "aniq BUY/SELL ustunligi yo‘q"
+        if strategy:
+            if "Yo‘nalish: BUY" in strategy:
+                bias = "24h yo‘nalish: BUY"
+            elif "Yo‘nalish: SELL" in strategy:
+                bias = "24h yo‘nalish: SELL"
+            elif "Yo‘nalish: NEUTRAL" in strategy:
+                bias = "24h yo‘nalish: NEUTRAL"
+        status = f"📊 {bias} | entry tasdig‘i yo‘q"
+    parts = ["🥇 XAU/USD | 5m tahlil", status]
+    if timeframe:
+        parts.append(timeframe)
+    if confidence:
+        parts.append(confidence)
+    if reason:
+        parts.append("Sabab: " + reason[:180])
+    return "\n".join(parts)
+
+
 def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "") -> Dispatcher:
     dp = Dispatcher()
 
@@ -34,7 +64,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             "Kuzatuv: 24/7, yopilgan 5m shamlar bo‘yicha\n"
             "Tekshiruv: 24 soatlik strategiyalar + 4h/1h/15m/5m tasdiqlari\n"
             "Signal: kamida 4 ta mustaqil dalil, entry tasdig‘i va OpenAI reviewer roziligi bilan.\n\n"
-            "WAIT xabarlari yuborilmaydi. Faqat kuchli BUY/SELL tasdiqlansa xabar keladi.\n"
+            "Faqat kuchli BUY/SELL tasdiqlansa signal keladi. Har yangi yopilgan 5m shamda qisqa bozor tahlili yuboriladi.\n"
             "To‘xtatish: /stop",
             reply_markup=ReplyKeyboardRemove(),
         )
@@ -90,6 +120,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                             if wait_scans_after_alert[key] >= 2:
                                 last_alert_direction.pop(key, None)
                                 wait_scans_after_alert.pop(key, None)
+                        await bot.send_message(chat_id, _brief_market_update(result))
                         continue
 
                     # The scanner itself requires at least four distinct strategy
@@ -104,7 +135,10 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     old_direction, count, _ = pending.get(key, (None, 0, ""))
                     count = count + 1 if old_direction == direction else 1
                     pending[key] = (direction, count, candle_stamp)
-                    if count < 2 or direction == last_alert_direction.get(key):
+                    if count < 2:
+                        await bot.send_message(chat_id, _brief_market_update(result, direction, count))
+                        continue
+                    if direction == last_alert_direction.get(key):
                         continue
 
                     alert = (
