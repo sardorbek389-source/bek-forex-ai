@@ -6,6 +6,8 @@ import hmac
 import json
 import os
 import time
+
+import pandas as pd
 from pathlib import Path
 from urllib.parse import parse_qsl
 
