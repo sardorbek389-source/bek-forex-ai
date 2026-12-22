@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     mini_app_url: str = ""
     mt5_bridge_url: str = ""
     mt5_bridge_token: str = ""
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_from_number: str = ""
+    signal_sms_to: str = ""
 
     @property
     def timeframes(self) -> list[str]:
