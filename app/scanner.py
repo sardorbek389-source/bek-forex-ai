@@ -115,6 +115,9 @@ class Scanner:
             reason = f"24 soatlik strategiya {strategy['direction']} ko‘rsatmoqda; timeframe signali bilan mos emas."
         elif direction in ("BUY", "SELL"):
             reason += f" 24h strategy score: {strategy['score']}."
+        elif direction == "NO TRADE":
+            direction = "WAIT"
+            reason = (combined.get("reasons") or ["Timeframe yo‘nalishlari mos emas."])[0]
 
         risk_label = "HIGH"
         if atr and price > 0:
@@ -129,7 +132,7 @@ class Scanner:
         elif direction == "SELL":
             if selected["direction"] != "SELL" or price >= sell_trigger:
                 direction, reason = "WAIT", "SELL uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
-        else:
+        elif direction != "WAIT":
             direction, reason = "WAIT", (combined.get("reasons") or ["Timeframe yo‘nalishlari bir-biriga mos emas."])[0]
 
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
