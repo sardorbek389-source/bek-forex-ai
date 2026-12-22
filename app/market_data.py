@@ -61,6 +61,16 @@ class HybridMarketDataClient:
 
     async def candles(self, symbol: str, interval: str, outputsize: int = 250) -> pd.DataFrame:
         if not self.mt5_enabled:
+            if interval == "10min":
+                raw = await self.fallback.candles(symbol, "5min", min(outputsize * 2 + 10, 5000))
+                raw["datetime"] = pd.to_datetime(raw["datetime"], utc=True, errors="coerce")
+                raw = raw.dropna(subset=["datetime"]).set_index("datetime")
+                frame = raw.resample("10min", origin="epoch", label="left", closed="left").agg({
+                    "open": "first", "high": "max", "low": "min", "close": "last"
+                }).dropna()
+                if not frame.empty and frame.index[-1] + pd.Timedelta(minutes=10) > pd.Timestamp.now(tz="UTC"):
+                    frame = frame.iloc[:-1]
+                return frame.tail(outputsize).reset_index()
             return await self.fallback.candles(symbol, interval, outputsize)
         timeframe = self.INTERVALS.get(interval)
         if not timeframe:
