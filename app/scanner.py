@@ -7,6 +7,7 @@ import pandas as pd
 
 from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
 from app.market_data import TwelveDataClient, MarketDataError
+from app.strategy_analysis import analyze_previous_24h
 from app.storage import SignalStore
 
 
@@ -95,6 +96,11 @@ class Scanner:
         selected = analyze_timeframe(selected_df)
         combined = combine_timeframes(results, self.threshold)
 
+        # Deep context: evaluate the preceding 24 hours of closed 5-minute candles.
+        history_24h = await self.market.candles(symbol, "5min", outputsize=400)
+        history_24h = self._closed_candles(history_24h, "5min")
+        strategy = analyze_previous_24h(history_24h)
+
         # Use the selected trading horizon for the actual entry confirmation.
         price = selected["close"]
         atr = selected["atr"]
@@ -103,7 +109,12 @@ class Scanner:
         buy_trigger = levels["resistance"] + buffer
         sell_trigger = levels["support"] - buffer
         direction = combined["direction"]
-        reason = (f"{horizon} breakout, 1h/4h trend va past timeframe tasdig‘i tekshirildi. " "Entry va breakout bir xil timeframe narxidan hisoblandi.")
+        reason = (f"{horizon} entry timeframe, 1h/4h trend va oldingi 24 soatlik strategiya tahlili tekshirildi.")
+        if direction in ("BUY", "SELL") and strategy["direction"] != direction:
+            direction = "WAIT"
+            reason = f"24 soatlik strategiya {strategy['direction']} ko‘rsatmoqda; timeframe signali bilan mos emas."
+        elif direction in ("BUY", "SELL"):
+            reason += f" 24h strategy score: {strategy['score']}."
 
         risk_label = "HIGH"
         if atr and price > 0:
