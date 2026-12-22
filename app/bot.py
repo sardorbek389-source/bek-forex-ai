@@ -6,6 +6,8 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, WebAppInfo
 
 from app.scanner import Scanner
+from app.config import settings
+from app.notifications import send_signal_sms
 from app.storage import SignalStore
 
 log = logging.getLogger(__name__)
@@ -217,6 +219,16 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                                 )
                         except Exception:
                             log.exception("Could not notify Telegram chat %s", chat_id)
+                    try:
+                        await send_signal_sms(
+                            result,
+                            account_sid=settings.twilio_account_sid,
+                            auth_token=settings.twilio_auth_token,
+                            from_number=settings.twilio_from_number,
+                            recipients=settings.signal_sms_to,
+                        )
+                    except Exception:
+                        log.exception("SMS notification failed for %s (%s)", symbol, horizon)
                     last_alert_direction[key] = direction
                 except Exception:
                     log.exception("Scheduled scan failed for %s (%s)", symbol, horizon)
