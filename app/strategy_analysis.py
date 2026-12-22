@@ -15,8 +15,8 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
     data = data.dropna(subset=["datetime"]).tail(500).reset_index(drop=True)
     end = data.datetime.iloc[-1]
     window = data[data.datetime >= end - pd.Timedelta(hours=24)].copy().reset_index(drop=True)
-    if len(window) < 100:
-        raise ValueError(f"24 soatlik tarix to‘liq emas: faqat {len(window)} ta yopilgan sham bor.")
+    if len(window) < 200:
+        raise ValueError(f"To‘liq 24 soatlik tahlil uchun yetarli yopilgan 5m sham yo‘q: {len(window)}/200.")
 
     close, high, low = window.close, window.high, window.low
     ema20 = close.ewm(span=20, adjust=False).mean()
