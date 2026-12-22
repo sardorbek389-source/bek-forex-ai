@@ -43,12 +43,15 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
     previous = window.iloc[:-1]
     current = float(last.close)
     score, evidence = 0, []
+    trend_vote = momentum_vote = structure_vote = bos_vote = liquidity_vote = candle_vote = 0
 
     if ema20.iloc[-1] > ema50.iloc[-1] and current > ema20.iloc[-1]:
         score += 2
+        trend_vote = 1
         evidence.append("24h trend: EMA20 > EMA50 va narx EMA20 ustida (bullish)")
     elif ema20.iloc[-1] < ema50.iloc[-1] and current < ema20.iloc[-1]:
         score -= 2
+        trend_vote = -1
         evidence.append("24h trend: EMA20 < EMA50 va narx EMA20 ostida (bearish)")
     else:
         evidence.append("24h trend: EMA20/EMA50 aralash — trend zaif")
@@ -61,6 +64,10 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         evidence.append("MACD bearish momentum")
 
     rsi_value = float(rsi.iloc[-1])
+    if macd.iloc[-1] > macd_signal.iloc[-1] and rsi_value >= 52:
+        momentum_vote = 1
+    elif macd.iloc[-1] < macd_signal.iloc[-1] and rsi_value <= 48:
+        momentum_vote = -1
     if 52 <= rsi_value < 70:
         score += 1
         evidence.append(f"RSI {rsi_value:.1f}: bullish momentum")
@@ -84,10 +91,12 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         if rh > ph and rl > pl:
             score += 2
             structure = "BUY"
+            structure_vote = 1
             evidence.append("Structure: Higher High + Higher Low (bullish)")
         elif rh < ph and rl < pl:
             score -= 2
             structure = "SELL"
+            structure_vote = -1
             evidence.append("Structure: Lower High + Lower Low (bearish)")
         else:
             evidence.append("Structure: range/transition — aniq HH-HL yoki LH-LL yo‘q")
@@ -96,9 +105,11 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
     if len(prior20) == 20:
         prior_high, prior_low = float(prior20.high.max()), float(prior20.low.min())
         if current > prior_high:
+            bos_vote = 1
             score += 2
             evidence.append("BOS bullish: 5m close oldingi 20 sham high darajasidan yuqori")
         elif current < prior_low:
+            bos_vote = -1
             score -= 2
             evidence.append("BOS bearish: 5m close oldingi 20 sham low darajasidan past")
         else:
@@ -109,9 +120,11 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         old_high, old_low = float(prior12.high.max()), float(prior12.low.min())
         if float(last.high) > old_high and current < old_high:
             score -= 1
+            liquidity_vote = -1
             evidence.append("Liquidity sweep: yuqori likvidlik olindi, narx ichkarida yopildi")
         elif float(last.low) < old_low and current > old_low:
             score += 1
+            liquidity_vote = 1
             evidence.append("Liquidity sweep: pastki likvidlik olindi, narx qayta yuqorida yopildi")
 
     # Evaluate each closed candle against the previous candle, not just the final chart image.
@@ -149,6 +162,35 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         score -= 1
         evidence.append("Oxirgi yopilgan sham: kuchli bearish impuls")
 
+    # Count candle pressure as one family, not as dozens of correlated votes.
+    if bearish_engulfs >= max(3, bullish_engulfs * 1.5) and bearish_impulses > bullish_impulses:
+        candle_vote = -1
+    elif bullish_engulfs >= max(3, bearish_engulfs * 1.5) and bullish_impulses > bearish_impulses:
+        candle_vote = 1
+
+    strategy_votes = {
+        "trend": trend_vote,
+        "momentum": momentum_vote,
+        "structure": structure_vote,
+        "break_of_structure": bos_vote,
+        "liquidity": liquidity_vote,
+        "candles": candle_vote,
+    }
+    vote_labels = {
+        "trend": "24h EMA trend",
+        "momentum": "MACD + RSI momentum",
+        "structure": "HH/HL yoki LH/LL market structure",
+        "break_of_structure": "20-candle BOS",
+        "liquidity": "Liquidity sweep/reclaim",
+        "candles": "Engulfing + impulse candle pressure",
+    }
+    strategy_reasons = [
+        f"{vote_labels[name]}: {'BUY' if vote > 0 else 'SELL'}"
+        for name, vote in strategy_votes.items() if vote
+    ]
+    buy_votes = sum(vote > 0 for vote in strategy_votes.values())
+    sell_votes = sum(vote < 0 for vote in strategy_votes.values())
+
     direction = "BUY" if score >= 3 else "SELL" if score <= -3 else "WAIT"
     if direction == "BUY" and not (current > ema20.iloc[-1] and macd.iloc[-1] > macd_signal.iloc[-1] and rsi_value < 70):
         direction = "WAIT"
@@ -175,7 +217,10 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
     span = max(range_high-range_low, 1e-9)
     return {
         "direction": direction, "bias": bias, "structure": structure,
-        "score": score, "bars": len(window),
+        "score": score, "strategy_votes": strategy_votes,
+        "strategy_reasons": strategy_reasons,
+        "buy_votes": buy_votes, "sell_votes": sell_votes,
+        "bars": len(window),
         "bullish_candles": bullish_count, "bearish_candles": bearish_count,
         "bullish_engulfings": bullish_engulfs, "bearish_engulfings": bearish_engulfs,
         "bullish_impulses": bullish_impulses, "bearish_impulses": bearish_impulses,
