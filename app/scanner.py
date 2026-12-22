@@ -118,6 +118,11 @@ class Scanner:
         buy_trigger = levels["resistance"] + buffer
         sell_trigger = levels["support"] - buffer
 
+        risk_label = "HIGH"
+        if atr and price > 0:
+            volatility_pct = (atr / price) * 100
+            risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
+
         candidate = strategy["direction"]
         higher_1h, higher_4h = results["1h"]["direction"], results["4h"]["direction"]
 
@@ -193,7 +198,7 @@ class Scanner:
                         },
                         "last_24_hourly_ohlc": hourly.to_dict(orient="records"),
                         "recent_5m_ohlc": recent_5m.to_dict(orient="records"),
-                        "risk_label": risk_label if "risk_label" in locals() else "pending",
+                        "risk_label": risk_label,
                     }
                     try:
                         ai_review = await self.ai_reviewer.review(evidence_payload)
@@ -202,16 +207,11 @@ class Scanner:
                             self.ai_review_cache.pop(next(iter(self.ai_review_cache)))
                     except AIReviewError as exc:
                         ai_review = {"approved": False, "quality": "weak", "rationale": str(exc), "conflicts": []}
-                if not ai_review.get("approved"):
+                if not ai_review.get("approved") or ai_review.get("quality") != "strong":
                     direction = "WAIT"
                     reason += " OpenAI mustaqil tahlili signalni tasdiqlamadi: " + ai_review.get("rationale", "dalil yetarli emas")
                 else:
                     reason += f" OpenAI mustaqil reviewer tasdiqladi ({ai_review.get('quality', 'strong')}): {ai_review.get('rationale', '')}"
-
-        risk_label = "HIGH"
-        if atr and price > 0:
-            volatility_pct = (atr / price) * 100
-            risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
 
         # Do not alert on extreme volatility even if directional checks agree.
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
