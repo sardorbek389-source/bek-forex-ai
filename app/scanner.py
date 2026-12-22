@@ -53,10 +53,11 @@ class Scanner:
             result = result.iloc[:-1]
         return result.reset_index(drop=True)
 
-    async def _ten_minute_candles(self, symbol: str):
+    async def _ten_minute_candles(self, symbol: str, raw: pd.DataFrame | None = None):
         # Twelve Data's common intraday intervals do not include 10 minutes.
         # Build real 10m OHLC candles from 5m candles, aligned to UTC epoch.
-        raw = await self.market.candles(symbol, "5min", outputsize=500)
+        if raw is None:
+            raw = await self.market.candles(symbol, "5min", outputsize=500)
         raw = self._closed_candles(raw, "5min")
         if "datetime" not in raw.columns:
             raise MarketDataError("10m shamlarini tuzish uchun vaqt ustuni topilmadi.")
@@ -83,18 +84,18 @@ class Scanner:
             raise MarketDataError(f"Qo‘llab-quvvatlanmaydigan muddat: {horizon}")
         results, frames = {}, {}
         for timeframe in self.timeframes:
-            df = await self.market.candles(symbol, timeframe, outputsize=220)
+            df = await self.market.candles(symbol, timeframe, outputsize=400 if timeframe == "5min" else 220)
             df = self._closed_candles(df, timeframe)
             if len(df) < 205:
                 raise MarketDataError(f"{timeframe}: tahlil uchun shamlar yetarli emas ({len(df)}).")
             frames[timeframe] = df
-            results[timeframe] = analyze_timeframe(df)
+            results[timeframe] = analyze_timeframe(df.tail(220))
 
         selected_interval = self.HORIZON_INTERVALS[horizon]
         if horizon == "10m":
-            selected_df = await self._ten_minute_candles(symbol)
+            selected_df = await self._ten_minute_candles(symbol, frames["5min"])
         elif selected_interval in frames:
-            selected_df = frames[selected_interval]
+            selected_df = frames[selected_interval].tail(220)
         else:
             selected_df = await self.market.candles(symbol, selected_interval, outputsize=220)
             selected_df = self._closed_candles(selected_df, selected_interval)
@@ -104,8 +105,7 @@ class Scanner:
         combined = combine_timeframes(results, self.threshold)
 
         # Deep context: evaluate the preceding 24 hours of closed 5-minute candles.
-        history_24h = await self.market.candles(symbol, "5min", outputsize=400)
-        history_24h = self._closed_candles(history_24h, "5min")
+        history_24h = frames["5min"]
         strategy = analyze_previous_24h(history_24h)
 
         # A signal is based on the full 24h strategy context, then confirmed by
@@ -173,7 +173,9 @@ class Scanner:
                     hourly = hourly.set_index("datetime").resample("1h").agg({
                         "open": "first", "high": "max", "low": "min", "close": "last"
                     }).dropna().tail(24).reset_index()
-                    recent_5m = history_24h.tail(36)[["datetime", "open", "high", "low", "close"]]
+                    hourly["datetime"] = hourly["datetime"].astype(str)
+                    recent_5m = history_24h.tail(36)[["datetime", "open", "high", "low", "close"]].copy()
+                    recent_5m["datetime"] = recent_5m["datetime"].astype(str)
                     evidence_payload = {
                         "symbol": symbol, "proposed_direction": direction, "entry_timeframe": horizon,
                         "current_price": float(price),
@@ -207,6 +209,7 @@ class Scanner:
                             self.ai_review_cache.pop(next(iter(self.ai_review_cache)))
                     except AIReviewError as exc:
                         ai_review = {"approved": False, "quality": "weak", "rationale": str(exc), "conflicts": []}
+                        self.ai_review_cache[cache_key] = ai_review
                 if not ai_review.get("approved") or ai_review.get("quality") != "strong":
                     direction = "WAIT"
                     reason += " OpenAI mustaqil tahlili signalni tasdiqlamadi: " + ai_review.get("rationale", "dalil yetarli emas")
