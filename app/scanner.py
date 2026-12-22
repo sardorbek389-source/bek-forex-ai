@@ -6,7 +6,10 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
+from app.ai_reviewer import AIReviewError, OpenAITradeReviewer
+from app.config import settings
 from app.market_data import TwelveDataClient, MarketDataError
+from app.strategy_analysis import analyze_previous_24h
 from app.storage import SignalStore
 
 
@@ -18,6 +21,11 @@ class Scanner:
         self.market, self.store, self.threshold = market, store, threshold
         self.timeframes = self.TIMEFRAMES
         self.last_chart: bytes | None = None
+        self.ai_reviewer = (
+            OpenAITradeReviewer(settings.openai_api_key, settings.openai_model, settings.openai_reasoning_effort)
+            if settings.openai_api_key else None
+        )
+        self.ai_review_cache: dict[tuple[str, str, str], dict] = {}
 
     @staticmethod
     def _fmt(value: float, symbol: str) -> str:
@@ -45,10 +53,11 @@ class Scanner:
             result = result.iloc[:-1]
         return result.reset_index(drop=True)
 
-    async def _ten_minute_candles(self, symbol: str):
+    async def _ten_minute_candles(self, symbol: str, raw: pd.DataFrame | None = None):
         # Twelve Data's common intraday intervals do not include 10 minutes.
         # Build real 10m OHLC candles from 5m candles, aligned to UTC epoch.
-        raw = await self.market.candles(symbol, "5min", outputsize=500)
+        if raw is None:
+            raw = await self.market.candles(symbol, "5min", outputsize=500)
         raw = self._closed_candles(raw, "5min")
         if "datetime" not in raw.columns:
             raise MarketDataError("10m shamlarini tuzish uchun vaqt ustuni topilmadi.")
@@ -75,18 +84,18 @@ class Scanner:
             raise MarketDataError(f"Qo‘llab-quvvatlanmaydigan muddat: {horizon}")
         results, frames = {}, {}
         for timeframe in self.timeframes:
-            df = await self.market.candles(symbol, timeframe, outputsize=220)
+            df = await self.market.candles(symbol, timeframe, outputsize=500 if timeframe == "5min" else 220)
             df = self._closed_candles(df, timeframe)
             if len(df) < 205:
                 raise MarketDataError(f"{timeframe}: tahlil uchun shamlar yetarli emas ({len(df)}).")
             frames[timeframe] = df
-            results[timeframe] = analyze_timeframe(df)
+            results[timeframe] = analyze_timeframe(df.tail(220))
 
         selected_interval = self.HORIZON_INTERVALS[horizon]
         if horizon == "10m":
-            selected_df = await self._ten_minute_candles(symbol)
+            selected_df = await self._ten_minute_candles(symbol, frames["5min"])
         elif selected_interval in frames:
-            selected_df = frames[selected_interval]
+            selected_df = frames[selected_interval].tail(220)
         else:
             selected_df = await self.market.candles(symbol, selected_interval, outputsize=220)
             selected_df = self._closed_candles(selected_df, selected_interval)
@@ -95,34 +104,123 @@ class Scanner:
         selected = analyze_timeframe(selected_df)
         combined = combine_timeframes(results, self.threshold)
 
-        # Use the selected trading horizon for the actual entry confirmation.
+        # Deep context: evaluate the preceding 24 hours of closed 5-minute candles.
+        history_24h = frames["5min"]
+        strategy = analyze_previous_24h(history_24h)
+
+        # A signal is based on the full 24h strategy context, then confirmed by
+        # higher-timeframe direction and the selected entry timeframe. Avoid the
+        # old double-breakout gate, which made valid setups almost impossible.
         price = selected["close"]
         atr = selected["atr"]
         levels = support_resistance(selected_df, lookback=20)
-        buffer = max(0.15 * atr, price * 0.00005) if atr and atr > 0 else price * 0.0001
+        buffer = max(0.10 * atr, price * 0.00003) if atr and atr > 0 else price * 0.0001
         buy_trigger = levels["resistance"] + buffer
         sell_trigger = levels["support"] - buffer
-        direction = combined["direction"]
-        reason = (f"{horizon} breakout, 1h/4h trend va past timeframe tasdig‘i tekshirildi. " "Entry va breakout bir xil timeframe narxidan hisoblandi.")
 
         risk_label = "HIGH"
         if atr and price > 0:
             volatility_pct = (atr / price) * 100
             risk_label = "LOW" if volatility_pct < 0.20 else "MEDIUM" if volatility_pct < 0.50 else "HIGH"
 
-        if selected["adx"] < 18:
-            direction, reason = "WAIT", "Tanlangan timeframe'da trend kuchi yetarli emas (ADX < 18)."
-        elif direction == "BUY":
-            if selected["direction"] != "BUY" or price <= buy_trigger:
-                direction, reason = "WAIT", "BUY uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
-        elif direction == "SELL":
-            if selected["direction"] != "SELL" or price >= sell_trigger:
-                direction, reason = "WAIT", "SELL uchun tanlangan muddatda yopilgan shamda breakout tasdig‘i yo‘q."
-        else:
-            direction, reason = "WAIT", (combined.get("reasons") or ["Timeframe yo‘nalishlari bir-biriga mos emas."])[0]
+        candidate = strategy["direction"]
+        higher_1h, higher_4h = results["1h"]["direction"], results["4h"]["direction"]
 
+        # The 4h chart is the primary trend filter; 1h may be neutral but may not oppose it.
+        htf_buy_ok = "BUY" in (higher_1h, higher_4h) and "SELL" not in (higher_1h, higher_4h)
+        htf_sell_ok = "SELL" in (higher_1h, higher_4h) and "BUY" not in (higher_1h, higher_4h)
+        selected_buy_ok = (
+            price > selected["ema20"] and selected["score"] >= 1
+            and selected["adx"] >= 12 and selected["rsi"] < 72
+        )
+        selected_sell_ok = (
+            price < selected["ema20"] and selected["score"] <= -1
+            and selected["adx"] >= 12 and selected["rsi"] > 28
+        )
+
+        direction, reason = "WAIT", ""
+        if candidate == "BUY":
+            if not htf_buy_ok:
+                reason = f"24h BUY bias bor, lekin yuqori timeframe to‘liq mos emas (1h={higher_1h}, 4h={higher_4h})."
+            elif not selected_buy_ok:
+                reason = f"24h va 4h BUY bias mos; {horizon} entry tasdig‘i hali kuchsiz (score={selected['score']}, ADX={selected['adx']:.1f})."
+            else:
+                direction = "BUY"
+                reason = f"24h BUY strategiyasi (score {strategy['score']}), 4h trend, 1h qarshilik qilmayapti va {horizon} entry tasdiqlandi."
+        elif candidate == "SELL":
+            if not htf_sell_ok:
+                reason = f"24h SELL bias bor, lekin yuqori timeframe to‘liq mos emas (1h={higher_1h}, 4h={higher_4h})."
+            elif not selected_sell_ok:
+                reason = f"24h va 4h SELL bias mos; {horizon} entry tasdig‘i hali kuchsiz (score={selected['score']}, ADX={selected['adx']:.1f})."
+            else:
+                direction = "SELL"
+                reason = f"24h SELL strategiyasi (score {strategy['score']}), 4h trend, 1h qarshilik qilmayapti va {horizon} entry tasdiqlandi."
+        else:
+            reason = "24 soatlik strategiya hali aniq yo‘nalish bermadi; trend, structure va momentum bir tomonga yig‘ilmagan."
+
+        ai_review = None
+        if direction in ("BUY", "SELL"):
+            if not self.ai_reviewer:
+                direction = "WAIT"
+                ai_review = {"approved": False, "quality": "not configured", "rationale": "OPENAI_API_KEY yo‘q; AI mustaqil tekshiruvisiz signal yuborilmaydi.", "conflicts": []}
+                reason = "Texnik shartlar mos, ammo OpenAI mustaqil tekshiruv API kaliti yo‘q. OPENAI_API_KEY sozlangandan keyin signal ko‘rib chiqiladi."
+            else:
+                candle_stamp = str(pd.to_datetime(history_24h.datetime.iloc[-1], utc=True))
+                cache_key = (symbol, horizon, candle_stamp)
+                ai_review = self.ai_review_cache.get(cache_key)
+                if ai_review is None:
+                    hourly = history_24h.copy()
+                    hourly["datetime"] = pd.to_datetime(hourly["datetime"], utc=True)
+                    hourly = hourly.set_index("datetime").resample("1h").agg({
+                        "open": "first", "high": "max", "low": "min", "close": "last"
+                    }).dropna().tail(24).reset_index()
+                    hourly["datetime"] = hourly["datetime"].astype(str)
+                    recent_5m = history_24h.tail(36)[["datetime", "open", "high", "low", "close"]].copy()
+                    recent_5m["datetime"] = recent_5m["datetime"].astype(str)
+                    evidence_payload = {
+                        "symbol": symbol, "proposed_direction": direction, "entry_timeframe": horizon,
+                        "current_price": float(price),
+                        "24h_strategy": {
+                            "direction": strategy["direction"], "score": strategy["score"],
+                            "bars": strategy["bars"], "rsi": strategy["rsi"],
+                            "ema20": strategy["ema20"], "ema50": strategy["ema50"],
+                            "atr": strategy["atr"], "high": strategy["range_high"],
+                            "low": strategy["range_low"], "support": strategy["support"],
+                            "resistance": strategy["resistance"], "fib_382": strategy["fib_382"],
+                            "fib_618": strategy["fib_618"], "evidence": strategy["evidence"],
+                        },
+                        "higher_timeframes": {
+                            name: {key: results[name][key] for key in ("direction", "score", "close", "rsi", "adx", "ema20", "ema50", "ema200", "reasons")}
+                            for name in ("1h", "4h")
+                        },
+                        "entry_timeframe_data": {
+                            "direction": selected["direction"], "score": selected["score"],
+                            "close": selected["close"], "rsi": selected["rsi"],
+                            "adx": selected["adx"], "ema20": selected["ema20"],
+                            "ema50": selected["ema50"], "reasons": selected["reasons"],
+                        },
+                        "last_24_hourly_ohlc": hourly.to_dict(orient="records"),
+                        "recent_5m_ohlc": recent_5m.to_dict(orient="records"),
+                        "risk_label": risk_label,
+                    }
+                    try:
+                        ai_review = await self.ai_reviewer.review(evidence_payload)
+                        self.ai_review_cache[cache_key] = ai_review
+                        if len(self.ai_review_cache) > 100:
+                            self.ai_review_cache.pop(next(iter(self.ai_review_cache)))
+                    except AIReviewError as exc:
+                        ai_review = {"approved": False, "quality": "weak", "rationale": str(exc), "conflicts": []}
+                        self.ai_review_cache[cache_key] = ai_review
+                if not ai_review.get("approved") or ai_review.get("quality") != "strong":
+                    direction = "WAIT"
+                    reason += " OpenAI mustaqil tahlili signalni tasdiqlamadi: " + ai_review.get("rationale", "dalil yetarli emas")
+                else:
+                    reason += f" OpenAI mustaqil reviewer tasdiqladi ({ai_review.get('quality', 'strong')}): {ai_review.get('rationale', '')}"
+
+        # Do not alert on extreme volatility even if directional checks agree.
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
-            reason = reason + " Volatillik yuqori: riskni kamaytirish kerak."
+            direction = "WAIT"
+            reason += " Risk filtri: ATR/price yuqori, shuning uchun signal bloklandi."
 
         entry = sl = tp = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
@@ -143,14 +241,36 @@ class Scanner:
         else:
             rows = [f"🥇 {symbol}", "", "🟡 WAIT — hozir kirmang",
                     f"Risk: {risk_label}", "", f"Sabab: {reason}"]
-            if selected["direction"] == "BUY":
-                rows.append(f"Tasdiq: narx {fmt(buy_trigger)} ustida mustahkam yopilsin.")
-            elif selected["direction"] == "SELL":
-                rows.append(f"Tasdiq: narx {fmt(sell_trigger)} ostida mustahkam yopilsin.")
-        rows.append(f"\n⏱ Tahlil muddati: {horizon}")
+            if strategy["direction"] == "BUY":
+                rows.append(f"Kuzatiladigan zona: {fmt(strategy['fib_382'])}–{fmt(strategy['fib_618'])}; keyingi breakout: {fmt(buy_trigger)}.")
+            elif strategy["direction"] == "SELL":
+                rows.append(f"Kuzatiladigan zona: {fmt(strategy['fib_618'])}–{fmt(strategy['fib_382'])}; keyingi breakout: {fmt(sell_trigger)}.")
+        rows.extend([
+            "",
+            f"📡 Data: {'MT5 broker feed' if getattr(self.market, 'mt5_enabled', False) else 'Twelve Data API'}",
+            f"🧭 1h: {higher_1h} | 4h: {higher_4h} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
+            f"MTF confluence: {combined['confidence']}/100 (yutuq ehtimoli emas)",
+            f"🤖 OpenAI reviewer: {ai_review.get('quality', 'not run')} — {ai_review.get('rationale', 'candidate signal yo‘q yoki API sozlanmagan') if ai_review else 'candidate signal yo‘q yoki API sozlanmagan'}",
+            "🧠 OLDINGI 24 SOAT STRATEGIYA TAHLILI",
+            f"Yo‘nalish: {strategy['direction']} | Score: {strategy['score']} | Shamlar: {strategy['bars']}",
+            f"24h High: {fmt(strategy['range_high'])} | Low: {fmt(strategy['range_low'])}",
+            f"Support: {fmt(strategy['support'])} | Resistance: {fmt(strategy['resistance'])}",
+            f"EMA20: {fmt(strategy['ema20'])} | EMA50: {fmt(strategy['ema50'])} | RSI: {strategy['rsi']:.1f}",
+            f"Fibonacci 38.2%: {fmt(strategy['fib_382'])} | 61.8%: {fmt(strategy['fib_618'])}",
+            "Strategiya dalillari:",
+        ])
+        rows.extend(f"• {item}" for item in strategy["evidence"][:8])
+        if ai_review and ai_review.get("conflicts"):
+            rows.append("AI e’tirozlari:")
+            rows.extend(f"• {item}" for item in ai_review["conflicts"][:4])
+        rows.append(f"\n⏱ Entry timeframe: {horizon} | Asosiy kontekst: oldingi 24 soat")
         message = "\n".join(rows)
+        chart_levels = {
+            "support": strategy["support"], "resistance": strategy["resistance"],
+            "fib_382": strategy["fib_382"], "fib_618": strategy["fib_618"],
+        }
         self.last_chart = self._make_chart(
-            selected_df, symbol, levels, entry, sl, tp, buy_trigger, sell_trigger, horizon
+            history_24h, symbol, chart_levels, entry, sl, tp, buy_trigger, sell_trigger, "24h strategy"
         )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message
@@ -158,7 +278,7 @@ class Scanner:
     @staticmethod
     def _make_chart(df, symbol, levels, entry=None, sl=None, tp=None,
                     buy_trigger=None, sell_trigger=None, horizon="5m"):
-        view = df.tail(80).copy()
+        view = df.tail(288).copy()
         close = view.close
         ema20 = close.ewm(span=20, adjust=False).mean()
         ema50 = close.ewm(span=50, adjust=False).mean()
@@ -168,6 +288,10 @@ class Scanner:
         ax.plot(range(len(view)), ema50, label="EMA50", linewidth=1)
         ax.axhline(levels["support"], linestyle="--", label="Support")
         ax.axhline(levels["resistance"], linestyle="--", label="Resistance")
+        if "fib_382" in levels:
+            ax.axhline(levels["fib_382"], linestyle=":", label="Fib 38.2%")
+        if "fib_618" in levels:
+            ax.axhline(levels["fib_618"], linestyle=":", label="Fib 61.8%")
         for value, label in ((buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
                              (entry, "ENTRY"), (sl, "SL"), (tp, "TP")):
             if value is not None:

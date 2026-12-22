@@ -6,6 +6,8 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, WebAppInfo
 
 from app.scanner import Scanner
+from app.config import settings
+from app.notifications import send_signal_sms
 from app.storage import SignalStore
 
 log = logging.getLogger(__name__)
@@ -74,7 +76,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
         cooldowns[user_id] = now
         status = await message.answer(
             f"🔎 {symbol} | {horizon} bo‘yicha tekshirilmoqda...\n"
-            "Trend, narx harakati va xavf filtrlari tekshirilmoqda."
+            "Oldingi 24 soatlik grafik, strategiyalar, 1h/4h va OpenAI tasdig‘i tekshirilmoqda. Shoshilmaymiz."
         )
         try:
             result = await scanner.scan(symbol, horizon=horizon)
@@ -169,6 +171,10 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
         await message.answer(
             "🟢 Bot jarayoni ishlayapti.\n"
             "Avtomatik monitoring: tanlangan bozor va timeframe'lar.\n"
+            f"OpenAI reviewer: {'ULANGAN' if settings.openai_api_key else 'API KEY YO‘Q — BUY/SELL bloklangan'}\n"
+            f"SMS: {'Eskiz' if settings.eskiz_email and settings.eskiz_password else 'Twilio' if settings.twilio_account_sid and settings.twilio_auth_token else 'SOZLANMAGAN'}\n"
+            f"SMS qabul qiluvchilar: {min(2, len([x for x in settings.signal_sms_to.split(',') if x.strip()]))}/2\n"
+            f"Avto-skan oralig‘i: {settings.auto_scan_interval_seconds} soniya\n"
             f"Oxirgi tahlil: {last}\n"
             f"Faol chatlar: {len(store.subscribers())}\n"
             f"Faol kuzatuvlar: {len(store.subscriptions())}",
@@ -185,44 +191,74 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
+    # A signal must survive two consecutive full scans before any alert is sent.
+    # This prevents one-candle noise from triggering Telegram/SMS.
+    pending: dict[tuple[str, str], tuple[str, int]] = {}
     last_alert_direction: dict[tuple[str, str], str | None] = {}
     while True:
         try:
             subscriptions = store.subscriptions()
             pairs = sorted({(symbol, horizon) for _, symbol, horizon in subscriptions})
             for symbol, horizon in pairs:
+                key = (symbol, horizon)
                 try:
                     result = await scanner.scan(symbol, horizon=horizon)
                     direction = "BUY" if "🟢 BUY" in result else "SELL" if "🔴 SELL" in result else None
-                    key = (symbol, horizon)
                     if direction is None:
+                        pending.pop(key, None)
                         last_alert_direction[key] = None
                         continue
-                    if direction == last_alert_direction.get(key):
+                    previous_direction, confirmations = pending.get(key, (None, 0))
+                    confirmations = confirmations + 1 if previous_direction == direction else 1
+                    pending[key] = (direction, confirmations)
+                    if confirmations < 2 or direction == last_alert_direction.get(key):
                         continue
+
+                    alert = (
+                        f"🔔 BEK FOREX AI — 2 MARTA TASDIQLANGAN {symbol} · {horizon} SIGNAL\n\n"
+                        + result
+                    )
                     for chat_id, sub_symbol, sub_horizon in subscriptions:
                         if (sub_symbol, sub_horizon) != key:
                             continue
                         try:
-                            await bot.send_message(
-                                chat_id,
-                                f"🔔 BEK FOREX AI — YANGI {symbol} · {horizon} SIGNAL\n\n" + result,
-                            )
+                            await bot.send_message(chat_id, alert)
                             if scanner.last_chart:
                                 from aiogram.types import BufferedInputFile
                                 await bot.send_photo(
                                     chat_id,
                                     BufferedInputFile(scanner.last_chart, filename=f"{symbol.replace('/', '_')}_{horizon}_auto.png"),
-                                    caption=f"📊 {symbol} — {horizon} grafik",
+                                    caption=f"📊 {symbol} — 24 soatlik strategiya grafigi",
                                 )
                         except Exception:
                             log.exception("Could not notify Telegram chat %s", chat_id)
+
+                    try:
+                        sms_lines = [
+                            line for line in result.splitlines()
+                            if line.startswith(("🟢 BUY", "🔴 SELL", "SL:", "TP:", "Risk:"))
+                        ]
+                        sms_text = f"BEK FOREX AI: CONFIRMED {symbol} {direction} {horizon}. " + " | ".join(sms_lines)
+                        sent = await send_signal_sms(
+                            sms_text,
+                            recipients=settings.signal_sms_to,
+                            eskiz_email=settings.eskiz_email,
+                            eskiz_password=settings.eskiz_password,
+                            eskiz_from=settings.eskiz_from,
+                            twilio_account_sid=settings.twilio_account_sid,
+                            twilio_auth_token=settings.twilio_auth_token,
+                            twilio_from_number=settings.twilio_from_number,
+                        )
+                        if sent:
+                            log.info("Sent %s SMS alert(s) for %s %s", sent, symbol, direction)
+                    except Exception:
+                        log.exception("SMS notification failed for %s (%s)", symbol, horizon)
                     last_alert_direction[key] = direction
                 except Exception:
                     log.exception("Scheduled scan failed for %s (%s)", symbol, horizon)
         except Exception:
             log.exception("Scheduled subscription scan loop failed")
-        await asyncio.sleep(60)
+        await asyncio.sleep(max(60, settings.auto_scan_interval_seconds))
 
 
 async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
