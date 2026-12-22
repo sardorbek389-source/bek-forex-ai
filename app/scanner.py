@@ -158,10 +158,25 @@ class Scanner:
                 rows.append(f"Tasdiq: narx {fmt(buy_trigger)} ustida mustahkam yopilsin.")
             elif selected["direction"] == "SELL":
                 rows.append(f"Tasdiq: narx {fmt(sell_trigger)} ostida mustahkam yopilsin.")
-        rows.append(f"\n⏱ Tahlil muddati: {horizon}")
+        rows.extend([
+            "",
+            "🧠 OLDINGI 24 SOAT STRATEGIYA TAHLILI",
+            f"Yo‘nalish: {strategy['direction']} | Score: {strategy['score']} | Shamlar: {strategy['bars']}",
+            f"24h High: {fmt(strategy['range_high'])} | Low: {fmt(strategy['range_low'])}",
+            f"Support: {fmt(strategy['support'])} | Resistance: {fmt(strategy['resistance'])}",
+            f"EMA20: {fmt(strategy['ema20'])} | EMA50: {fmt(strategy['ema50'])} | RSI: {strategy['rsi']:.1f}",
+            f"Fibonacci 38.2%: {fmt(strategy['fib_382'])} | 61.8%: {fmt(strategy['fib_618'])}",
+            "Strategiya dalillari:",
+        ])
+        rows.extend(f"• {item}" for item in strategy["evidence"][:8])
+        rows.append(f"\n⏱ Entry timeframe: {horizon} | Asosiy kontekst: oldingi 24 soat")
         message = "\n".join(rows)
+        chart_levels = {
+            "support": strategy["support"], "resistance": strategy["resistance"],
+            "fib_382": strategy["fib_382"], "fib_618": strategy["fib_618"],
+        }
         self.last_chart = self._make_chart(
-            selected_df, symbol, levels, entry, sl, tp, buy_trigger, sell_trigger, horizon
+            history_24h, symbol, chart_levels, entry, sl, tp, None, None, "24h strategy"
         )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message
@@ -169,7 +184,7 @@ class Scanner:
     @staticmethod
     def _make_chart(df, symbol, levels, entry=None, sl=None, tp=None,
                     buy_trigger=None, sell_trigger=None, horizon="5m"):
-        view = df.tail(80).copy()
+        view = df.tail(288).copy()
         close = view.close
         ema20 = close.ewm(span=20, adjust=False).mean()
         ema50 = close.ewm(span=50, adjust=False).mean()
@@ -179,6 +194,10 @@ class Scanner:
         ax.plot(range(len(view)), ema50, label="EMA50", linewidth=1)
         ax.axhline(levels["support"], linestyle="--", label="Support")
         ax.axhline(levels["resistance"], linestyle="--", label="Resistance")
+        if "fib_382" in levels:
+            ax.axhline(levels["fib_382"], linestyle=":", label="Fib 38.2%")
+        if "fib_618" in levels:
+            ax.axhline(levels["fib_618"], linestyle=":", label="Fib 61.8%")
         for value, label in ((buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
                              (entry, "ENTRY"), (sl, "SL"), (tp, "TP")):
             if value is not None:
