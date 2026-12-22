@@ -23,7 +23,7 @@ services:
       - key: MIN_SIGNAL_CONFIDENCE
         value: "80"
       - key: AUTO_SCAN_INTERVAL_SECONDS
-        value: "300"
+        value: "60"
       - key: DATABASE_PATH
         value: /var/data/bek_forex.sqlite3
       - key: MINI_APP_URL
