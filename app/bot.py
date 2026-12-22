@@ -30,6 +30,7 @@ MARKET_MENU = ReplyKeyboardMarkup(keyboard=[
     [KeyboardButton(text=MARKET_BUTTONS[6]), KeyboardButton(text=MARKET_BUTTONS[7])],
     [KeyboardButton(text=MARKET_BUTTONS[8]), KeyboardButton(text=MARKET_BUTTONS[9])],
     [KeyboardButton(text="🔔 AUTO SIGNAL ON"), KeyboardButton(text="🔕 AUTO SIGNAL OFF")],
+    [KeyboardButton(text="🔔 TANLANGAN BOZORNI KUZATISH")],
     [KeyboardButton(text="📜 SIGNAL TARIXI"), KeyboardButton(text="📈 BOT HOLATI")],
 ], resize_keyboard=True)
 HORIZONS = {"5 daqiqa": "5m", "10 daqiqa": "10m", "30 daqiqa": "30m"}
@@ -50,11 +51,13 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
     )
     cooldowns: dict[int, float] = {}
     pending_markets: dict[int, str] = {}
+    pending_horizons: dict[int, str] = {}
 
     @dp.message(CommandStart())
     async def start(message: Message):
         user_id = message.from_user.id if message.from_user else message.chat.id
         pending_markets.pop(user_id, None)
+        pending_horizons.pop(user_id, None)
         await message.answer(
             "Assalomu alaykum! BEK FOREX AI.\n"
             "Avval tahlil qilinadigan bozorni tanlang.\n"
@@ -116,13 +119,28 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
         if not symbol:
             await message.answer("Avval bozorni tanlang:", reply_markup=MARKET_MENU)
             return
+        pending_horizons[user_id] = HORIZONS[message.text]
         await run_scan(message, symbol, HORIZONS[message.text])
+
+    @dp.message(F.text == "🔔 TANLANGAN BOZORNI KUZATISH")
+    async def subscribe_selected(message: Message):
+        user_id = message.from_user.id if message.from_user else message.chat.id
+        symbol = pending_markets.get(user_id)
+        horizon = pending_horizons.get(user_id)
+        if not symbol or not horizon:
+            await message.answer("Avval bozor va timeframe tanlab, bir marta tahlil qiling.", reply_markup=market_menu)
+            return
+        store.subscribe(message.chat.id, symbol, horizon)
+        await message.answer(
+            f"🔔 Kuzatuv yoqildi: {symbol} · {horizon}. Faqat yangi tasdiqlangan signal bo‘lsa xabar keladi.",
+            reply_markup=market_menu,
+        )
 
     @dp.message(F.text == "🔔 AUTO SIGNAL ON")
     async def auto_on(message: Message):
-        store.subscribe(message.chat.id)
+        store.subscribe(message.chat.id, "XAU/USD", "15m")
         await message.answer(
-            "✅ XAU/USD bo‘yicha tasdiqlangan avtomatik signal xabarlari yoqildi.",
+            "✅ XAU/USD · 15m bo‘yicha tasdiqlangan avtomatik signal xabarlari yoqildi.",
             reply_markup=MARKET_MENU,
         )
 
@@ -148,9 +166,10 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
         last = rows[0][4] if rows else "hali skan bo‘lmagan"
         await message.answer(
             "🟢 Bot jarayoni ishlayapti.\n"
-            "Avtomatik monitoring: XAU/USD, har 15 daqiqada.\n"
+            "Avtomatik monitoring: tanlangan bozor va timeframe'lar.\n"
             f"Oxirgi tahlil: {last}\n"
-            f"Avto-xabar obunachilari: {len(store.subscribers())}",
+            f"Faol chatlar: {len(store.subscribers())}\n"
+            f"Faol kuzatuvlar: {len(store.subscriptions())}",
             reply_markup=MARKET_MENU,
         )
 
@@ -164,30 +183,44 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-    last_alert_direction = None
+    last_alert_direction: dict[tuple[str, str], str | None] = {}
     while True:
         try:
-            result = await scanner.scan("XAU/USD", horizon="15m")
-            direction = "BUY" if "🟢 BUY" in result else "SELL" if "🔴 SELL" in result else None
-            if direction is None:
-                last_alert_direction = None
-            elif direction != last_alert_direction:
-                for chat_id in store.subscribers():
-                    try:
-                        await bot.send_message(chat_id, "🔔 BEK FOREX AI — YANGI XAU/USD SIGNAL\n\n" + result)
-                        if scanner.last_chart:
-                            from aiogram.types import BufferedInputFile
-                            await bot.send_photo(
+            subscriptions = store.subscriptions()
+            pairs = sorted({(symbol, horizon) for _, symbol, horizon in subscriptions})
+            for symbol, horizon in pairs:
+                try:
+                    result = await scanner.scan(symbol, horizon=horizon)
+                    direction = "BUY" if "🟢 BUY" in result else "SELL" if "🔴 SELL" in result else None
+                    key = (symbol, horizon)
+                    if direction is None:
+                        last_alert_direction[key] = None
+                        continue
+                    if direction == last_alert_direction.get(key):
+                        continue
+                    for chat_id, sub_symbol, sub_horizon in subscriptions:
+                        if (sub_symbol, sub_horizon) != key:
+                            continue
+                        try:
+                            await bot.send_message(
                                 chat_id,
-                                BufferedInputFile(scanner.last_chart, filename="XAU_USD_auto.png"),
-                                caption="📊 XAU/USD — 15m grafik",
+                                f"🔔 BEK FOREX AI — YANGI {symbol} · {horizon} SIGNAL\n\n" + result,
                             )
-                    except Exception:
-                        log.exception("Could not notify Telegram chat %s", chat_id)
-                last_alert_direction = direction
+                            if scanner.last_chart:
+                                from aiogram.types import BufferedInputFile
+                                await bot.send_photo(
+                                    chat_id,
+                                    BufferedInputFile(scanner.last_chart, filename=f"{symbol.replace('/', '_')}_{horizon}_auto.png"),
+                                    caption=f"📊 {symbol} — {horizon} grafik",
+                                )
+                        except Exception:
+                            log.exception("Could not notify Telegram chat %s", chat_id)
+                    last_alert_direction[key] = direction
+                except Exception:
+                    log.exception("Scheduled scan failed for %s (%s)", symbol, horizon)
         except Exception:
-            log.exception("Scheduled XAU/USD scan failed")
-        await asyncio.sleep(15 * 60)
+            log.exception("Scheduled subscription scan loop failed")
+        await asyncio.sleep(60)
 
 
 async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
