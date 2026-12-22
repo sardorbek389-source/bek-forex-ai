@@ -3,7 +3,7 @@ import logging
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
-from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, WebAppInfo
 
 from app.scanner import Scanner
 from app.storage import SignalStore
@@ -39,8 +39,15 @@ HORIZON_MENU = ReplyKeyboardMarkup(keyboard=[
 ], resize_keyboard=True)
 
 
-def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
+def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "") -> Dispatcher:
     dp = Dispatcher()
+    market_menu = ReplyKeyboardMarkup(
+        keyboard=MARKET_MENU.keyboard + (
+            [[KeyboardButton(text="📊 MINI APP — GRAFIK", web_app=WebAppInfo(url=mini_app_url))]]
+            if mini_app_url else []
+        ),
+        resize_keyboard=True,
+    )
     cooldowns: dict[int, float] = {}
     pending_markets: dict[int, str] = {}
 
@@ -52,7 +59,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore) -> Dispatcher:
             "Assalomu alaykum! BEK FOREX AI.\n"
             "Avval tahlil qilinadigan bozorni tanlang.\n"
             "🥇 Asosiy bozor: XAU/USD Gold.",
-            reply_markup=MARKET_MENU,
+            reply_markup=market_menu,
         )
 
     async def run_scan(message: Message, symbol: str, horizon: str):
@@ -183,9 +190,9 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
         await asyncio.sleep(15 * 60)
 
 
-async def run_bot(token: str, scanner: Scanner, store: SignalStore):
+async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
     bot = Bot(token=token)
-    dp = build_dispatcher(scanner, store)
+    dp = build_dispatcher(scanner, store, mini_app_url)
     auto_task = asyncio.create_task(_auto_scan_loop(bot, scanner, store))
     try:
         await dp.start_polling(bot)
