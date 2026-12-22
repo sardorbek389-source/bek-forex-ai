@@ -39,6 +39,32 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             reply_markup=ReplyKeyboardRemove(),
         )
 
+    @dp.message(Command("signal"))
+    async def manual_signal(message: Message):
+        if message.chat.type != "private":
+            await message.answer("Bot faqat shaxsiy chatda ishlaydi.")
+            return
+        if not store.is_owner(message.chat.id):
+            await message.answer("Avval /start bosing.")
+            return
+        status = await message.answer("⏳ XAU/USD bozorining yopilgan shamlarini, 24 soatlik strategiyalarni va timeframe tasdiqlarini tekshiryapman...")
+        try:
+            result = await scanner.scan(GOLD, horizon=HORIZON)
+            await status.edit_text(result[:4090])
+            if scanner.last_chart:
+                from aiogram.types import BufferedInputFile
+                await message.answer_photo(
+                    BufferedInputFile(scanner.last_chart, filename="XAU_USD_analysis.png"),
+                    caption="🥇 XAU/USD — texnik tahlil xaritasi",
+                )
+        except Exception as exc:
+            log.exception("Manual Gold analysis failed")
+            detail = str(exc).strip() or "Noma’lum tahlil xatosi."
+            await status.edit_text(
+                "⚠️ Tahlil yakunlanmadi. Soxta signal bermaslik uchun BUY/SELL chiqarilmadi.\\n\\n"
+                + detail[:3000]
+            )
+
     @dp.message(Command("stop"))
     async def stop(message: Message):
         if message.chat.type != "private" or not store.is_owner(message.chat.id):
