@@ -41,6 +41,8 @@ TF = {
     "1d": mt5.TIMEFRAME_D1,
     "1w": mt5.TIMEFRAME_W1,
     "1mo": mt5.TIMEFRAME_MN1,
+    "1w": mt5.TIMEFRAME_W1,
+    "1mo": mt5.TIMEFRAME_MN1,
 }
 
 app = FastAPI(title="BEK FOREX AI — Read-only MT5 Bridge", version="0.1.0")
