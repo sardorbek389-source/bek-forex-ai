@@ -76,7 +76,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
         cooldowns[user_id] = now
         status = await message.answer(
             f"🔎 {symbol} | {horizon} bo‘yicha tekshirilmoqda...\n"
-            "Trend, narx harakati va xavf filtrlari tekshirilmoqda."
+            "Oldingi 24 soatlik grafik, strategiyalar, 1h/4h va OpenAI tasdig‘i tekshirilmoqda. Shoshilmaymiz."
         )
         try:
             result = await scanner.scan(symbol, horizon=horizon)
@@ -171,6 +171,10 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
         await message.answer(
             "🟢 Bot jarayoni ishlayapti.\n"
             "Avtomatik monitoring: tanlangan bozor va timeframe'lar.\n"
+            f"OpenAI reviewer: {'ULANGAN' if settings.openai_api_key else 'API KEY YO‘Q — BUY/SELL bloklangan'}\n"
+            f"SMS: {'Eskiz' if settings.eskiz_email and settings.eskiz_password else 'Twilio' if settings.twilio_account_sid and settings.twilio_auth_token else 'SOZLANMAGAN'}\n"
+            f"SMS qabul qiluvchilar: {min(2, len([x for x in settings.signal_sms_to.split(',') if x.strip()]))}/2\n"
+            f"Avto-skan oralig‘i: {settings.auto_scan_interval_seconds} soniya\n"
             f"Oxirgi tahlil: {last}\n"
             f"Faol chatlar: {len(store.subscribers())}\n"
             f"Faol kuzatuvlar: {len(store.subscriptions())}",
