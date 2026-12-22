@@ -54,3 +54,16 @@ def test_bearish_structure_and_engulfing_create_watch_bias_not_trade_signal():
     last_five = pd.Series([-1, -1, 0, 1, -1])
     assert _directional_bias(-2, "SELL", False, True, last_five) == "SELL"
     assert _directional_bias(-1, "SELL", False, True, last_five) is None
+
+
+
+def test_strategy_families_are_counted_independently():
+    result = analyze_previous_24h(make_trend("down"))
+    votes = result["strategy_votes"]
+    assert set(votes) == {
+        "trend", "momentum", "structure",
+        "break_of_structure", "liquidity", "candles",
+    }
+    assert result["buy_votes"] == sum(value > 0 for value in votes.values())
+    assert result["sell_votes"] == sum(value < 0 for value in votes.values())
+    assert len(result["strategy_reasons"]) == result["buy_votes"] + result["sell_votes"]

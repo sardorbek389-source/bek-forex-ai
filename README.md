@@ -1,15 +1,16 @@
 # BEK FOREX AI
 
-Private-use (1–2 operator) Forex and Gold research bot. It analyzes closed market candles and sends an alert only after the rule engine and an independent AI reviewer agree. It does not execute trades.
+Private-use, single-operator Gold research bot. It analyzes closed market candles and sends an alert only after the rule engine and an independent AI reviewer agree. It does not execute trades.
 
 ## Analysis pipeline
 
-1. Read up to 500 closed 5-minute candles and analyze the actual previous 24-hour window.
-2. Evaluate EMA20/50, RSI, MACD, ATR, market structure (HH/HL or LH/LL), break of structure, liquidity sweep/reclaim, candlestick patterns, support/resistance and Fibonacci retracements.
-3. Confirm the 24-hour directional bias against 1h/4h context and the selected entry timeframe (5m, 10m or 30m).
-4. Send the candidate evidence to OpenAI Responses API using `gpt-6.3-astra` with high reasoning effort. The model can veto a setup; it cannot create a trade, alter prices, or bypass the technical filters. Only a strong approval is accepted. If the API key is missing, unavailable or returns an unclear result, the system fails closed and returns WAIT.
-5. Background alerts require the same BUY/SELL to remain valid across two consecutive scheduled scans. The default scan interval is 5 minutes. WAIT is not sent as an alert.
-6. Telegram receives the full analysis and chart. SMS is sent only for a newly confirmed signal, to no more than two configured phone numbers.
+1. Monitor XAU/USD Gold only. The bot binds to its first private Telegram operator and automatically starts Gold monitoring on `/start` (no market/timeframe menu or subscription button).
+2. Re-scan continuously; confirmations are counted only across distinct closed 5-minute candles, never repeated cached scans.
+3. Evaluate up to 500 closed 5-minute candles in the prior 24 hours: EMA20/50, RSI, MACD, ATR, market structure, BOS, liquidity sweep/reclaim, engulfing/impulse candles, support/resistance and Fibonacci retracements. Independent strategy families are scored separately.
+4. Require at least four independent reasons in one direction, higher-timeframe context, no 15m opposition, and a confirmed closed 5-minute entry candle.
+5. Send qualified entry evidence to OpenAI Responses API using `gpt-6.3-astra` with high reasoning effort. The model can veto a setup; it cannot create a trade, alter prices, or bypass the technical filters. Only a strong approval is accepted. If the API key is missing, unavailable or returns an unclear result, the system fails closed and returns WAIT.
+6. Alerts require the same BUY/SELL across two different closed 5-minute candles. Repeated scans of the same cached candle do not count. The loop checks every 60 seconds; market-data cache limits control provider usage. WAIT/errors are logged silently.
+7. Telegram receives the full analysis, the four or five strongest aligned strategy reasons and chart. SMS is sent only for a newly confirmed signal, to no more than two configured phone numbers.
 
 The confluence score is agreement between technical timeframes, not a probability of winning. No model or indicator can guarantee profitable trades. Backtesting and paper-trading validation are still required before live use.
 
@@ -46,7 +47,6 @@ Eskiz credentials are stored only in hosting environment variables, never in sou
 - `DEFAULT_SYMBOL=XAU/USD`
 - `SIGNAL_TIMEFRAMES=1min,5min,15min,1h,4h`
 - `MIN_SIGNAL_CONFIDENCE=80` (displayed confluence threshold)
-- `AUTO_SCAN_INTERVAL_SECONDS=300`
 - `SCAN_COOLDOWN_SECONDS=30`
 - `DATABASE_PATH=data/bek_forex.sqlite3`
 - `MINI_APP_URL` (public HTTPS URL ending in `/miniapp`)
