@@ -12,7 +12,7 @@ from app.storage import SignalStore
 
 log = logging.getLogger(__name__)
 GOLD = "XAU/USD"
-HORIZON = "5m"
+HORIZON = "10m"
 SCAN_LOCK = asyncio.Lock()
 
 
@@ -62,7 +62,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             "XAU/USD bozoridan jonli ma’lumot olinmoqda. "
             "Yopilgan shamlar, 24 soatlik strategiyalar va 1h/4h/15m tasdiqlari tekshirilmoqda.\n"
             "Tahlil tugashi bilan natija shu xabarda chiqadi.\n\n"
-            "Avtomatik monitoring yoqildi: bozor har 1 daqiqada qayta tekshiriladi; tasdiqlangan BUY/SELL bo‘lsa xabar keladi.",
+            "Avtomatik monitoring yoqildi: bozor har 10 daqiqada qayta tekshiriladi. Faqat tasdiqlangan BUY/SELL signali yuboriladi.",
         )
 
     @dp.message(Command("signal"))
@@ -184,7 +184,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
         except Exception:
             log.exception("Gold auto-monitor loop failed")
 
-        await asyncio.sleep(60)
+        await asyncio.sleep(600)
 
 
 async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
