@@ -7,6 +7,7 @@ import pandas as pd
 
 from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
 from app.advanced_strategies import evaluate_strategy_families
+from app.ai_reviewer import OpenAITradeReviewer, AIReviewError
 from app.market_data import TwelveDataClient, MarketDataError
 from app.strategy_analysis import analyze_previous_24h
 from app.storage import SignalStore
@@ -16,8 +17,9 @@ class Scanner:
     TIMEFRAMES = ["5min", "15min", "1h", "4h"]
     HORIZON_INTERVALS = {"5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
 
-    def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int):
+    def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int, reviewer: OpenAITradeReviewer | None = None):
         self.market, self.store, self.threshold = market, store, threshold
+        self.reviewer = reviewer
         self.timeframes = self.TIMEFRAMES
         self.last_chart: bytes | None = None
         # No external AI reviewer: signals are decided by the deterministic,
@@ -233,13 +235,30 @@ class Scanner:
 
         ai_review = None
         if direction in ("BUY", "SELL"):
-            ai_review = {
-                "approved": True,
-                "quality": "technical",
-                "rationale": "Tahlil tashqi AI API’siz, yopilgan shamlar va texnik/risk filtrlari asosida bajarildi.",
-                "conflicts": [],
-                "provider": "Technical engine",
-            }
+            # No AI key/reviewer or API failure means fail-closed: never fabricate approval.
+            if self.reviewer is None:
+                direction = "WAIT"
+                reason += " Mustaqil AI tekshiruvi sozlanmagan; xavfsizlik uchun signal bloklandi."
+            else:
+                review_evidence = {
+                    "symbol": symbol, "direction": direction, "entry_timeframe": horizon,
+                    "last_closed_entry_candle": last_entry.to_dict(),
+                    "selected_timeframe": selected,
+                    "higher_timeframes": {"1h": results["1h"], "4h": results["4h"], "15m": results["15min"]},
+                    "strategy_votes": strategy.get("strategy_votes", {}),
+                    "strategy_reasons": aligned_reasons,
+                    "opposing_reasons": opposing_reasons,
+                    "risk_label": risk_label, "atr": atr, "price": price,
+                    "market_data_source": "MT5" if getattr(self.market, "mt5_enabled", False) else "Twelve Data",
+                }
+                try:
+                    ai_review = await self.reviewer.review(review_evidence)
+                    if not ai_review.get("approved") or ai_review.get("quality") != "strong":
+                        direction = "WAIT"
+                        reason += " Mustaqil AI reviewer setupni kuchli deb tasdiqlamadi; signal bloklandi."
+                except AIReviewError as exc:
+                    direction = "WAIT"
+                    reason += f" Mustaqil AI tekshiruvi bajarilmadi ({str(exc)[:180]}); signal bloklandi."
 
         # Do not alert on extreme volatility even if directional checks agree.
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
