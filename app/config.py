@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-6.3-astra"
     openai_reasoning_effort: str = "high"
+    nvidia_api_key: str = ""
+    nvidia_model: str = "meta/llama-3.3-70b-instruct"
     eskiz_email: str = ""
     eskiz_password: str = ""
     eskiz_from: str = "4546"
