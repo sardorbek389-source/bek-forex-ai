@@ -78,14 +78,20 @@ class TwelveDataClient:
                 except MarketDataError:
                     pass
 
-                price_response = await client.get(
-                    "https://api.twelvedata.com/price", params=params
-                )
-                price_response.raise_for_status()
-                price_payload = price_response.json()
-                if price_payload.get("status") == "error":
-                    raise MarketDataError(str(price_payload.get("message") or "Twelve Data live price topilmadi."))
-                return self._normalise_quote(price_payload)
+                try:
+                    price_response = await client.get(
+                        "https://api.twelvedata.com/price", params=params
+                    )
+                    price_response.raise_for_status()
+                    price_payload = price_response.json()
+                    if price_payload.get("status") == "error":
+                        raise MarketDataError(str(price_payload.get("message") or "Twelve Data live price topilmadi."))
+                    return self._normalise_quote(price_payload)
+                except (httpx.HTTPError, MarketDataError):
+                    # Some symbols/plans expose the last close in /quote even
+                    # when /price is unavailable. Use it only as an indicative
+                    # reference and never label it a broker execution quote.
+                    return self._normalise_quote(payload)
         except MarketDataError:
             raise
         except (httpx.HTTPError, ValueError) as exc:
