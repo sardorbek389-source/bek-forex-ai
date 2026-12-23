@@ -317,18 +317,18 @@ class Scanner:
             if not mid_buy_ok:
                 reason = f"BUY uchun 15m qarama-qarshi SELL ko‘rsatmoqda; kirish bloklandi."
             elif not selected_buy_ok:
-                reason = f"BUY yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, lekin entry tasdig‘i yetishmadi: {', '.join(buy_blockers)}."
+                reason = f"BUY tomonda {buy_votes} ta mustaqil strategiya oilasi bor, lekin entry tasdig‘i yetishmadi: {buy_blockers}."
             else:
                 direction = "BUY"
-                reason = f"{len(aligned_reasons)} ta aniq BUY strategiya dalili, yuqori timeframe konteksti va {horizon} yopilgan entry sham tasdig‘i mos."
+                reason = f"{buy_votes} ta mustaqil BUY strategiya oilasi, 1h/4h yo‘nalishi va {horizon} entry tasdig‘i mos."
         elif candidate == "SELL":
             if not mid_sell_ok:
                 reason = "SELL uchun 15m qarama-qarshi BUY ko‘rsatmoqda; kirish bloklandi."
             elif not selected_sell_ok:
-                reason = f"SELL yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, lekin entry tasdig‘i yetishmadi: {', '.join(sell_blockers)}."
+                reason = f"SELL tomonda {sell_votes} ta mustaqil strategiya oilasi bor, lekin entry tasdig‘i yetishmadi: {sell_blockers}."
             else:
                 direction = "SELL"
-                reason = f"{len(aligned_reasons)} ta aniq SELL strategiya dalili, yuqori timeframe konteksti va {horizon} yopilgan entry sham tasdig‘i mos."
+                reason = f"{sell_votes} ta mustaqil SELL strategiya oilasi, 1h/4h yo‘nalishi va {horizon} entry tasdig‘i mos."
         else:
             family_details = "; ".join(strategy.get("strategy_reasons", [])[:5]) or "yo‘nalishli strategiya dalili yo‘q"
             reason = (
