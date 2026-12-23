@@ -22,6 +22,7 @@ def test_strategy_engine_evaluates_multiple_independent_families():
     assert len(result["votes"]) == result["evaluated_families"]
     assert set(result["votes"].values()) <= {-1, 0, 1}
     assert "fibonacci" in result["votes"]
+    assert "harmonic_waves" in result["votes"]
     assert result["buy_families"] == sum(v > 0 for v in result["votes"].values())
     assert result["sell_families"] == sum(v < 0 for v in result["votes"].values())
     assert set(result["levels"]["fib_up"]) == {"0.236", "0.382", "0.500", "0.618", "0.786"}
