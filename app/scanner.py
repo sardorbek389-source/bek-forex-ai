@@ -289,8 +289,18 @@ class Scanner:
         entry = sl = tp1 = tp2 = tp3 = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
             entry = price
-            stop_distance = max(1.5 * atr, price * 0.0005)
+            recent_structure = selected_df.tail(20)
             if direction == "BUY":
+                structural_distance = entry - float(recent_structure.low.min()) + 0.20 * atr
+            else:
+                structural_distance = float(recent_structure.high.max()) - entry + 0.20 * atr
+            stop_distance = max(1.5 * atr, structural_distance, price * 0.0005)
+            # Reject setups whose structural invalidation makes the risk excessive.
+            if stop_distance > 3.5 * atr:
+                direction = "WAIT"
+                reason += " Strukturaviy Stop Loss juda uzoq (3.5 ATR dan katta); risk/reward sifati uchun signal bloklandi."
+                entry = sl = tp1 = tp2 = tp3 = None
+            elif direction == "BUY":
                 sl = entry - stop_distance
                 tp1, tp2, tp3 = (entry + stop_distance, entry + 1.5 * stop_distance,
                                 entry + 2.0 * stop_distance)
