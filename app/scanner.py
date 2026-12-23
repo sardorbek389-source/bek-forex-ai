@@ -1,4 +1,5 @@
 from io import BytesIO
+import math
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -17,8 +18,8 @@ from app.storage import SignalStore
 
 
 class Scanner:
-    TIMEFRAMES = ["5min", "15min", "1h", "4h"]
-    HORIZON_INTERVALS = {"5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
+    TIMEFRAMES = ["1min", "5min", "15min", "1h", "4h"]
+    HORIZON_INTERVALS = {"1m": "1min", "5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
 
     def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int, reviewer: OpenAITradeReviewer | None = None, calendar=None, settings=None):
         self.market, self.store, self.threshold = market, store, threshold
@@ -95,6 +96,7 @@ class Scanner:
                 raise MarketDataError(f"{timeframe}: tahlil uchun shamlar yetarli emas ({len(df)}).")
             # Stale market feeds must never be treated as current trading evidence.
             freshness = {
+                "1min": pd.Timedelta(minutes=3),
                 "5min": pd.Timedelta(minutes=15),
                 "15min": pd.Timedelta(minutes=45),
                 "1h": pd.Timedelta(hours=3),
@@ -151,7 +153,7 @@ class Scanner:
                     calendar_state = {"blocked": True, "events": [], "error": str(exc), "checked_at": now_utc}
         elif require_calendar:
             calendar_state = {"blocked": True, "events": [], "error": "Economic calendar ulanmagan.", "checked_at": now_utc}
-        self.last_scan_candle = str(pd.to_datetime(frames["5min"].datetime.iloc[-1], utc=True))
+        self.last_scan_candle = str(pd.to_datetime(selected_df.datetime.iloc[-1], utc=True))
         self.last_signal_reasons = []
         combined = combine_timeframes(results, self.threshold)
 
@@ -249,19 +251,22 @@ class Scanner:
             float(breakout_candle.close) < prior_support
             and float(breakout_candle.close) < float(breakout_candle.open)
         )
+        entry_zone_buffer = 0.10 * atr if atr and atr > 0 else 0.0
+        buy_entry_zone = (prior_resistance - retest_tolerance, prior_resistance + entry_zone_buffer)
+        sell_entry_zone = (prior_support - entry_zone_buffer, prior_support + retest_tolerance)
         buy_retest_confirmed = (
             buy_breakout_confirmed
             and float(last_entry.low) <= prior_resistance + retest_tolerance
             and float(last_entry.close) > prior_resistance
             and float(last_entry.close) > float(last_entry.open)
-            and ask <= prior_resistance + (0.35 * atr if atr and atr > 0 else 0)
+            and buy_entry_zone[0] <= ask <= buy_entry_zone[1]
         )
         sell_retest_confirmed = (
             sell_breakout_confirmed
             and float(last_entry.high) >= prior_support - retest_tolerance
             and float(last_entry.close) < prior_support
             and float(last_entry.close) < float(last_entry.open)
-            and bid >= prior_support - (0.35 * atr if atr and atr > 0 else 0)
+            and sell_entry_zone[0] <= bid <= sell_entry_zone[1]
         )
         # The selected timeframe's full technical direction is the entry confirmation.
         # Do not reject an otherwise aligned setup solely because the last candle body
@@ -284,14 +289,20 @@ class Scanner:
         if selected["adx"] < 18: buy_blockers.append(f"ADX {selected['adx']:.1f} < 18")
         if selected["rsi"] >= 72: buy_blockers.append(f"RSI {selected['rsi']:.1f} haddan tashqari yuqori")
         if not bullish_entry_confirmed: buy_blockers.append("yopilgan sham bullish tasdig‘i bermadi")
-        if not buy_retest_confirmed: buy_blockers.append("breakoutdan keyingi retest tasdiqlanmadi yoki entry narxi cho‘zilib ketgan")
+        if not buy_retest_confirmed:
+            buy_blockers.append(
+                f"breakout-retest yoki entry zonasi tasdiqlanmadi (BUY zona {buy_entry_zone[0]:.2f}-{buy_entry_zone[1]:.2f})"
+            )
         sell_blockers = []
         if price >= selected["ema20"]: sell_blockers.append("narx EMA20 ostiga tushmagan")
         if selected["score"] > -2: sell_blockers.append(f"score {selected['score']} > -2")
         if selected["adx"] < 18: sell_blockers.append(f"ADX {selected['adx']:.1f} < 18")
         if selected["rsi"] <= 28: sell_blockers.append(f"RSI {selected['rsi']:.1f} oversold chegarasida")
         if not bearish_entry_confirmed: sell_blockers.append("yopilgan sham bearish tasdig‘i bermadi")
-        if not sell_retest_confirmed: sell_blockers.append("breakoutdan keyingi retest tasdiqlanmadi yoki entry narxi cho‘zilib ketgan")
+        if not sell_retest_confirmed:
+            sell_blockers.append(
+                f"breakout-retest yoki entry zonasi tasdiqlanmadi (SELL zona {sell_entry_zone[0]:.2f}-{sell_entry_zone[1]:.2f})"
+            )
 
         direction, reason = "WAIT", ""
         if candidate == "BUY":
@@ -355,25 +366,25 @@ class Scanner:
 
         # Two consecutive, distinct closed 5m candles must independently retain
         # the same AI-approved direction. Repeated cached scans never add a vote.
-        confirm_stamp = str(pd.to_datetime(history_24h.datetime.iloc[-1], utc=True))
+        confirm_stamp = str(pd.to_datetime(selected_df.datetime.iloc[-1], utc=True))
         confirmation_count = self.store.confirm_candidate(symbol, direction, confirm_stamp)
         if direction in ("BUY", "SELL") and confirmation_count < 2:
             direction = "WAIT"
-            reason += " Birinchi yopilgan sham tasdig‘i olindi; ikkinchi mustaqil 5m yopilish kutilmoqda."
+            reason += f" Birinchi yopilgan {horizon} sham tasdig‘i olindi; ikkinchi ketma-ket {horizon} sham kutilmoqda."
 
         entry = sl = tp1 = tp2 = tp3 = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
             entry = ask if direction == "BUY" else bid
-            recent_structure = selected_df.tail(20)
+            recent_structure = selected_df.tail(8 if horizon == "1m" else 20)
             if direction == "BUY":
-                structural_distance = entry - float(recent_structure.low.min()) + 0.20 * atr
+                structural_distance = entry - float(recent_structure.low.min()) + 0.15 * atr
             else:
-                structural_distance = float(recent_structure.high.max()) - entry + 0.20 * atr
-            stop_distance = max(1.5 * atr, structural_distance, price * 0.0005)
+                structural_distance = float(recent_structure.high.max()) - entry + 0.15 * atr
+            stop_distance = max(1.2 * atr, structural_distance, price * 0.0001)
             # Reject setups whose structural invalidation makes the risk excessive.
-            if stop_distance > 3.5 * atr:
+            if stop_distance > 3.0 * atr:
                 direction = "WAIT"
-                reason += " Strukturaviy Stop Loss juda uzoq (3.5 ATR dan katta); risk/reward sifati uchun signal bloklandi."
+                reason += " Strukturaviy Stop Loss juda uzoq (3 ATR dan katta); risk/reward sifati uchun signal bloklandi."
                 entry = sl = tp1 = tp2 = tp3 = None
             elif direction == "BUY":
                 sl = entry - stop_distance
@@ -389,8 +400,11 @@ class Scanner:
         local_now = datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Tashkent"))
         candle_time = pd.to_datetime(last_entry.datetime, utc=True).to_pydatetime().astimezone(ZoneInfo("Asia/Tashkent"))
         quote_local = quote_time.to_pydatetime().astimezone(ZoneInfo("Asia/Tashkent"))
-        next_bar_utc = (now_utc.floor("5min") + pd.Timedelta(minutes=5)).to_pydatetime()
-        next_bar_local = next_bar_utc.astimezone(ZoneInfo("Asia/Tashkent"))
+        bar_minutes = {"1m": 1, "5m": 5, "10m": 10, "15m": 15, "30m": 30}[horizon]
+        entry_deadline_utc = candle_time.astimezone(timezone.utc) + pd.Timedelta(minutes=bar_minutes * 3)
+        entry_deadline_local = entry_deadline_utc.astimezone(ZoneInfo("Asia/Tashkent"))
+        expected_move = float(selected_df.close.diff().abs().tail(20).median())
+        expected_move = max(expected_move, 0.05 * atr if atr and atr > 0 else 0.0)
         calendar_line = "USD economic calendar: checked; no high-impact event in blackout window."
         if calendar_state.get("events"):
             event_notes = []
@@ -408,7 +422,9 @@ class Scanner:
                     f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
                     f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
                     f"Live quote time: {quote_local:%H:%M:%S} | Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f}",
-                    f"Entry validity: until {next_bar_local:%H:%M:%S} Tashkent; if missed, do not chase.",
+                    f"Entry zone: {buy_entry_zone[0]:.{quote_digits}f}–{buy_entry_zone[1]:.{quote_digits}f}",
+                    f"Entry validity: next 2 closed {horizon} candles; expire {entry_deadline_local:%H:%M:%S} Tashkent.",
+                    f"TP1 pace estimate: ~{max(1, math.ceil(abs(tp1-entry)/expected_move))} candles (~{max(1, math.ceil(abs(tp1-entry)/expected_move))*bar_minutes} min); estimate, not a deadline.",
                     calendar_line, "", f"Sabab: {reason}"]
         elif direction == "SELL":
             rows = [f"🥇 {symbol}", "", f"🔴 SELL — broker BID entry: {fmt(entry)}",
@@ -416,7 +432,9 @@ class Scanner:
                     f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
                     f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
                     f"Live quote time: {quote_local:%H:%M:%S} | Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f}",
-                    f"Entry validity: until {next_bar_local:%H:%M:%S} Tashkent; if missed, do not chase.",
+                    f"Entry zone: {sell_entry_zone[0]:.{quote_digits}f}–{sell_entry_zone[1]:.{quote_digits}f}",
+                    f"Entry validity: next 2 closed {horizon} candles; expire {entry_deadline_local:%H:%M:%S} Tashkent.",
+                    f"TP1 pace estimate: ~{max(1, math.ceil(abs(entry-tp1)/expected_move))} candles (~{max(1, math.ceil(abs(entry-tp1)/expected_move))*bar_minutes} min); estimate, not a deadline.",
                     calendar_line, "", f"Sabab: {reason}"]
         else:
             # No-trade is an internal state. Do not send the user a WAIT signal.
