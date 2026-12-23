@@ -135,17 +135,19 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         continue
 
                     if direction:
-                        heading = (
-                            "🔔 BEK GOLD AI — YANGI TASDIQLANGAN ENTRY"
-                            if is_new_signal else
-                            "⏱ BEK GOLD AI — 10 DAQIQALIK MONITORING"
-                        )
                         status_line = f"🥇 XAU/USD: ENTRY BOR — {direction}"
+                        heading = (
+                            "🔔 YANGI TASDIQLANGAN SIGNAL"
+                            if is_new_signal else
+                            "⏱ 10 DAQIQALIK BOZOR YANGILANISHI"
+                        )
                     else:
-                        heading = "⏱ BEK GOLD AI — 10 DAQIQALIK MONITORING"
                         status_line = "🥇 XAU/USD: ENTRY YO‘Q — hozircha tasdiqlangan kirish nuqtasi mavjud emas."
+                        heading = "⏱ 10 DAQIQALIK BOZOR YANGILANISHI"
 
-                    report = f"{heading}\n\n{status_line}\n\n{result}"
+                    # Put the actionable status first so the user sees ENTRY BOR/YO‘Q
+                    # immediately, before the monitoring label and detailed analysis.
+                    report = f"{status_line}\n\n{heading}\n\n{result}"
                     try:
                         await bot.send_message(chat_id, report[:4090])
                         last_heartbeat[chat_id] = now
