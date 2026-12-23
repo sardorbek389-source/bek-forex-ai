@@ -152,7 +152,8 @@ class Scanner:
             bid = ask = (bid + ask) / 2
 
         calendar_state = {"blocked": False, "events": [], "checked_at": now_utc}
-        require_calendar = getattr(self.settings, "require_economic_calendar", True)
+        # Calendar is optional; outages must not suppress valid technical setups.
+        require_calendar = getattr(self.settings, "require_economic_calendar", False)
         if self.calendar is not None:
             try:
                 calendar_state = await self.calendar.blackout(
@@ -161,10 +162,9 @@ class Scanner:
                     after_minutes=getattr(self.settings, "calendar_blackout_after_minutes", 20),
                 )
             except CalendarDataError as exc:
-                if require_calendar:
-                    calendar_state = {"blocked": True, "events": [], "error": str(exc), "checked_at": now_utc}
+                calendar_state = {"blocked": False, "events": [], "error": str(exc), "checked_at": now_utc}
         elif require_calendar:
-            calendar_state = {"blocked": True, "events": [], "error": "Economic calendar ulanmagan.", "checked_at": now_utc}
+            calendar_state = {"blocked": False, "events": [], "error": "Economic calendar ulanmagan.", "checked_at": now_utc}
         self.last_scan_candle = str(pd.to_datetime(selected_df.datetime.iloc[-1], utc=True))
         self.last_signal_reasons = []
         combined = combine_timeframes(results, self.threshold)
@@ -369,18 +369,19 @@ class Scanner:
                     direction = "WAIT"
                     reason += f" Mustaqil AI tekshiruvi bajarilmadi ({str(exc)[:180]}); signal bloklandi."
 
-        # Do not alert on extreme volatility even if directional checks agree.
-        if direction in ("BUY", "SELL") and risk_label == "HIGH":
+        # Show ordinary HIGH-risk setups with a warning; block only extreme volatility.
+        volatility_pct = (atr / price) * 100 if atr and price > 0 else 0.0
+        if direction in ("BUY", "SELL") and volatility_pct >= 1.0:
             direction = "WAIT"
-            reason += " Risk filtri: ATR/price yuqori, shuning uchun signal bloklandi."
+            reason += f" EXTREME risk: ATR/price {volatility_pct:.2f}% >= 1.00%; signal bloklandi."
 
-        # Two consecutive, distinct closed 5m candles must independently retain
-        # the same AI-approved direction. Repeated cached scans never add a vote.
+        # One fresh closed candle is sufficient after the strategy, trend,
+        # spread and risk checks. Candle-level dedup still prevents duplicate alerts.
         confirm_stamp = str(pd.to_datetime(selected_df.datetime.iloc[-1], utc=True))
         confirmation_count = self.store.confirm_candidate(symbol, direction, confirm_stamp)
-        if direction in ("BUY", "SELL") and confirmation_count < 2:
+        if direction in ("BUY", "SELL") and confirmation_count < 1:
             direction = "WAIT"
-            reason += f" Birinchi yopilgan {horizon} sham tasdig‘i olindi; ikkinchi ketma-ket {horizon} sham kutilmoqda."
+            reason += f" Yangi yopilgan {horizon} sham tasdig‘i kutilmoqda."
 
         entry = sl = tp1 = tp2 = tp3 = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
@@ -430,11 +431,12 @@ class Scanner:
         elif calendar_state.get("blocked"):
             calendar_line = "USD economic calendar: BLOCKED — " + str(calendar_state.get("error") or "calendar unavailable")
         elif calendar_state.get("error"):
-            calendar_line = "USD economic calendar: unavailable — " + str(calendar_state["error"])
+            calendar_line = "⚠️ USD economic calendar tekshirilmagan — " + str(calendar_state["error"]) + " (texnik signal bloklanmadi; yangilik xavfi noma'lum)."
+        stop_risk_pct = (abs(entry - sl) / entry * 100) if entry and sl else 0.0
         if direction == "BUY":
             rows = [f"🥇 {symbol}", "", f"🟢 BUY — {'REFERENCE entry (indicative)' if indicative_quote else 'broker ASK entry'}: {fmt(entry)}",
                     f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}", f"TP3: {fmt(tp3)}",
-                    f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
+                    f"Risk: {risk_label} | SL risk: {stop_risk_pct:.3f}% | ATR volatility: {volatility_pct:.3f}%", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
                     f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
                     quote_description,
                     f"Entry zone: {buy_entry_zone[0]:.{quote_digits}f}–{buy_entry_zone[1]:.{quote_digits}f}",
@@ -444,7 +446,7 @@ class Scanner:
         elif direction == "SELL":
             rows = [f"🥇 {symbol}", "", f"🔴 SELL — {'REFERENCE entry (indicative)' if indicative_quote else 'broker BID entry'}: {fmt(entry)}",
                     f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}", f"TP3: {fmt(tp3)}",
-                    f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
+                    f"Risk: {risk_label} | SL risk: {stop_risk_pct:.3f}% | ATR volatility: {volatility_pct:.3f}%", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
                     f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
                     quote_description,
                     f"Entry zone: {sell_entry_zone[0]:.{quote_digits}f}–{sell_entry_zone[1]:.{quote_digits}f}",
