@@ -163,22 +163,13 @@ class Scanner:
         self.last_signal_reasons = []
         combined = combine_timeframes(results, self.threshold)
 
-        # Deep context: evaluate the preceding 24 hours of closed 5-minute candles.
+        # Keep 5m/24h evidence as broader context, but evaluate every executable
+        # strategy family on the selected closed 1m entry candles. The 5m votes
+        # are deliberately not mixed into the 1m vote count.
         history_24h = frames["5min"]
         strategy = analyze_previous_24h(history_24h)
-        advanced = evaluate_strategy_families(history_24h)
-        # Advanced strategy families replace overlapping legacy votes so that
-        # correlated variants are not counted twice. New families are added once.
-        vote_aliases = {
-            "trend": "trend", "momentum": "momentum", "price_action": "candles",
-            "smc_ict": "liquidity", "chart_patterns": "chart_patterns_mw",
-            "dmi_adx": "dmi_adx", "volatility_breakout": "bollinger_reversal",
-            "fibonacci": "fibonacci_reaction", "stochastic": "stochastic_cross",
-            "donchian_breakout": "break_of_structure",
-        }
-        merged_votes = dict(strategy.get("strategy_votes", {}))
-        for family, vote in advanced["votes"].items():
-            merged_votes[vote_aliases.get(family, family)] = vote
+        advanced = evaluate_strategy_families(selected_df.tail(220))
+        merged_votes = dict(advanced["votes"])
         strategy["strategy_votes"] = merged_votes
         strategy["strategy_reasons"] = [
             f"{name}: {'BUY' if vote > 0 else 'SELL'}"
@@ -229,16 +220,15 @@ class Scanner:
         if higher_4h == "SELL":
             sell_reasons.append("4h timeframe SELL confirmation")
 
-        htf_buy_ok = higher_1h == "BUY" and higher_4h == "BUY"
-        htf_sell_ok = higher_1h == "SELL" and higher_4h == "SELL"
+        # Two independent strategy families on 1m are the minimum setup trigger.
+        # Higher timeframes remain a safety veto only when BOTH 1h and 4h strongly
+        # oppose the candidate; a neutral higher timeframe no longer blocks it.
+        htf_buy_conflict = higher_1h == "SELL" and higher_4h == "SELL"
+        htf_sell_conflict = higher_1h == "BUY" and higher_4h == "BUY"
         mid_buy_ok = mid_15m != "SELL"
         mid_sell_ok = mid_15m != "BUY"
-        # Require at least two independent strategy-family reasons; correlated indicators inside one family count once.
-        # Both higher timeframes must agree before entry checks are considered.
-        # Independent strategy families are counted separately from timeframe context.
-        # 1h/4h agreement confirms direction; it is not an extra strategy vote.
-        buy_ready = buy_votes >= 2 and htf_buy_ok
-        sell_ready = sell_votes >= 2 and htf_sell_ok
+        buy_ready = buy_votes >= 2 and not htf_buy_conflict
+        sell_ready = sell_votes >= 2 and not htf_sell_conflict
         candidate = "BUY" if buy_ready and not sell_ready else "SELL" if sell_ready and not buy_ready else "WAIT"
         aligned_reasons = buy_reasons if candidate == "BUY" else sell_reasons if candidate == "SELL" else []
         opposing_reasons = sell_reasons if candidate == "BUY" else buy_reasons if candidate == "SELL" else []
@@ -281,40 +271,39 @@ class Scanner:
         # is green/doji while the 10m trend, score, EMA, ADX and RSI all confirm SELL.
         bullish_entry_confirmed = selected["direction"] == "BUY"
         bearish_entry_confirmed = selected["direction"] == "SELL"
+        # A closed 1m candle, directional technical score and two independent
+        # 1m strategy-family votes confirm the entry. Do not require a second
+        # breakout/retest sequence: that extra gate was suppressing valid setups.
+        bullish_entry_confirmed = float(last_entry.close) > float(last_entry.open)
+        bearish_entry_confirmed = float(last_entry.close) < float(last_entry.open)
         selected_buy_ok = (
             price > selected["ema20"] and selected["score"] >= 2
-            and selected["adx"] >= 18 and selected["rsi"] < 72
-            and bullish_entry_confirmed and buy_retest_confirmed
+            and selected["adx"] >= 15 and selected["rsi"] < 75
+            and bullish_entry_confirmed
         )
         selected_sell_ok = (
             price < selected["ema20"] and selected["score"] <= -2
-            and selected["adx"] >= 18 and selected["rsi"] > 28
-            and bearish_entry_confirmed and sell_retest_confirmed
+            and selected["adx"] >= 15 and selected["rsi"] > 25
+            and bearish_entry_confirmed
         )
         buy_blockers = []
         if price <= selected["ema20"]: buy_blockers.append("narx EMA20 ustiga chiqmagan")
         if selected["score"] < 2: buy_blockers.append(f"score {selected['score']} < +2")
         if selected["adx"] < 18: buy_blockers.append(f"ADX {selected['adx']:.1f} < 18")
         if selected["rsi"] >= 72: buy_blockers.append(f"RSI {selected['rsi']:.1f} haddan tashqari yuqori")
-        if not bullish_entry_confirmed: buy_blockers.append("yopilgan sham bullish tasdig‘i bermadi")
-        if not buy_retest_confirmed:
-            buy_blockers.append(
-                f"breakout-retest yoki entry zonasi tasdiqlanmadi (BUY zona {buy_entry_zone[0]:.2f}-{buy_entry_zone[1]:.2f})"
-            )
+        if not bullish_entry_confirmed: buy_blockers.append("oxirgi yopilgan 1m sham bullish emas")
         sell_blockers = []
         if price >= selected["ema20"]: sell_blockers.append("narx EMA20 ostiga tushmagan")
         if selected["score"] > -2: sell_blockers.append(f"score {selected['score']} > -2")
         if selected["adx"] < 18: sell_blockers.append(f"ADX {selected['adx']:.1f} < 18")
         if selected["rsi"] <= 28: sell_blockers.append(f"RSI {selected['rsi']:.1f} oversold chegarasida")
-        if not bearish_entry_confirmed: sell_blockers.append("yopilgan sham bearish tasdig‘i bermadi")
-        if not sell_retest_confirmed:
-            sell_blockers.append(
-                f"breakout-retest yoki entry zonasi tasdiqlanmadi (SELL zona {sell_entry_zone[0]:.2f}-{sell_entry_zone[1]:.2f})"
-            )
+        if not bearish_entry_confirmed: sell_blockers.append("oxirgi yopilgan 1m sham bearish emas")
 
         direction, reason = "WAIT", ""
         if candidate == "BUY":
-            if not mid_buy_ok:
+            if htf_buy_conflict:
+                reason = "1h va 4h ikkalasi ham SELL; BUY xavfsizlik filtri bilan bloklandi."
+            elif not mid_buy_ok:
                 reason = f"BUY uchun 15m qarama-qarshi SELL ko‘rsatmoqda; kirish bloklandi."
             elif not selected_buy_ok:
                 reason = f"BUY tomonda {buy_votes} ta mustaqil strategiya oilasi bor, lekin entry tasdig‘i yetishmadi: {buy_blockers}."
@@ -322,7 +311,9 @@ class Scanner:
                 direction = "BUY"
                 reason = f"2+ mustaqil BUY strategiya oilasi ({buy_votes} ta), 1h/4h yo‘nalishi va {horizon} entry tasdig‘i mos."
         elif candidate == "SELL":
-            if not mid_sell_ok:
+            if htf_sell_conflict:
+                reason = "1h va 4h ikkalasi ham BUY; SELL xavfsizlik filtri bilan bloklandi."
+            elif not mid_sell_ok:
                 reason = "SELL uchun 15m qarama-qarshi BUY ko‘rsatmoqda; kirish bloklandi."
             elif not selected_sell_ok:
                 reason = f"SELL tomonda {sell_votes} ta mustaqil strategiya oilasi bor, lekin entry tasdig‘i yetishmadi: {sell_blockers}."
