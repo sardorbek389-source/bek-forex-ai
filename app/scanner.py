@@ -6,8 +6,6 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
-from app.ai_reviewer import AIReviewError, NvidiaTradeReviewer, OpenAITradeReviewer
-from app.config import settings
 from app.market_data import TwelveDataClient, MarketDataError
 from app.strategy_analysis import analyze_previous_24h
 from app.storage import SignalStore
@@ -21,18 +19,8 @@ class Scanner:
         self.market, self.store, self.threshold = market, store, threshold
         self.timeframes = self.TIMEFRAMES
         self.last_chart: bytes | None = None
-        self.ai_reviewer = (
-            OpenAITradeReviewer(settings.openai_api_key, settings.openai_model, settings.openai_reasoning_effort)
-            if settings.openai_api_key else
-            NvidiaTradeReviewer(settings.nvidia_api_key, settings.nvidia_model)
-            if settings.nvidia_api_key else None
-        )
-        self.primary_reviewer_name = "OpenAI" if settings.openai_api_key else "NVIDIA"
-        self.nvidia_reviewer = (
-            NvidiaTradeReviewer(settings.nvidia_api_key, settings.nvidia_model)
-            if settings.openai_api_key and settings.nvidia_api_key else None
-        )
-        self.ai_review_cache: dict[tuple[str, str, str], dict] = {}
+        # No external AI reviewer: signals are decided by the deterministic,
+        # closed-candle technical engine and its risk filters.
         self.last_scan_candle: str | None = None
         self.last_signal_reasons: list[str] = []
 
@@ -206,99 +194,13 @@ class Scanner:
 
         ai_review = None
         if direction in ("BUY", "SELL"):
-            if not self.ai_reviewer:
-                # OpenAI is an optional second opinion, not a hard dependency.
-                # The deterministic technical filters can still approve a setup.
-                ai_review = {"approved": True, "quality": "not configured", "rationale": "OPENAI_API_KEY sozlanmagan; texnik tasdiqlar asosida davom etildi.", "conflicts": []}
-                reason += " OpenAI reviewer sozlanmagan; qaror texnik dalillar asosida berildi."
-            else:
-                candle_stamp = str(pd.to_datetime(history_24h.datetime.iloc[-1], utc=True))
-                cache_key = (symbol, horizon, candle_stamp)
-                ai_review = self.ai_review_cache.get(cache_key)
-                if ai_review is None:
-                    hourly = history_24h.copy()
-                    hourly["datetime"] = pd.to_datetime(hourly["datetime"], utc=True)
-                    hourly = hourly.set_index("datetime").resample("1h").agg({
-                        "open": "first", "high": "max", "low": "min", "close": "last"
-                    }).dropna().tail(24).reset_index()
-                    hourly["datetime"] = hourly["datetime"].astype(str)
-                    recent_5m = history_24h.tail(36)[["datetime", "open", "high", "low", "close"]].copy()
-                    recent_5m["datetime"] = recent_5m["datetime"].astype(str)
-                    evidence_payload = {
-                        "symbol": symbol, "proposed_direction": direction, "entry_timeframe": horizon,
-                        "current_price": float(price),
-                        "24h_strategy": {
-                            "direction": strategy["direction"], "watch_bias": strategy.get("bias"),
-                            "structure": strategy.get("structure"), "score": strategy["score"],
-                            "strategy_votes": strategy.get("strategy_votes"),
-                            "strategy_reasons": strategy.get("strategy_reasons"),
-                            "aligned_reasons": aligned_reasons,
-                            "opposing_reasons": opposing_reasons,
-                            "bars": strategy["bars"],
-                            "ema20": strategy["ema20"], "ema50": strategy["ema50"],
-                            "atr": strategy["atr"], "high": strategy["range_high"],
-                            "low": strategy["range_low"], "support": strategy["support"],
-                            "resistance": strategy["resistance"], "fib_382": strategy["fib_382"],
-                            "fib_618": strategy["fib_618"], "evidence": strategy["evidence"],
-                        },
-                        "higher_timeframes": {
-                            name: {key: results[name][key] for key in ("direction", "score", "close", "rsi", "adx", "ema20", "ema50", "ema200", "reasons")}
-                            for name in ("1h", "4h")
-                        },
-                        "15m_confirmation": {
-                            key: results["15min"][key]
-                            for key in ("direction", "score", "close", "rsi", "adx", "ema20", "reasons")
-                        },
-                        "closed_candle_audit": {
-                            "bullish": strategy.get("bullish_candles"),
-                            "bearish": strategy.get("bearish_candles"),
-                            "bullish_engulfings": strategy.get("bullish_engulfings"),
-                            "bearish_engulfings": strategy.get("bearish_engulfings"),
-                            "bullish_impulses": strategy.get("bullish_impulses"),
-                            "bearish_impulses": strategy.get("bearish_impulses"),
-                            "last_five_sequence": strategy.get("last_five_sequence"),
-                        },
-                        "entry_timeframe_data": {
-                            "direction": selected["direction"], "score": selected["score"],
-                            "close": selected["close"], "rsi": selected["rsi"],
-                            "adx": selected["adx"], "ema20": selected["ema20"],
-                            "ema50": selected["ema50"], "reasons": selected["reasons"],
-                        },
-                        "last_24_hourly_ohlc": hourly.to_dict(orient="records"),
-                        "all_closed_5m_ohlc_previous_24h": history_24h[["datetime", "open", "high", "low", "close"]].assign(
-                            datetime=history_24h["datetime"].astype(str)
-                        ).to_dict(orient="records"),
-                        "risk_label": risk_label,
-                    }
-                    try:
-                        ai_review = await self.ai_reviewer.review(evidence_payload)
-                        ai_review["provider"] = self.primary_reviewer_name
-                    except AIReviewError:
-                        # OpenAI outages, rate limits and quota errors trigger NVIDIA NIM fallback.
-                        if self.nvidia_reviewer:
-                            try:
-                                ai_review = await self.nvidia_reviewer.review(evidence_payload)
-                                ai_review["provider"] = "NVIDIA"
-                            except AIReviewError:
-                                ai_review = {
-                                    "approved": False, "quality": "weak",
-                                    "rationale": "OpenAI va NVIDIA AI tekshiruvi vaqtincha ishlamadi; xavfsizlik uchun signal yuborilmadi.",
-                                    "conflicts": [], "provider": "AI unavailable",
-                                }
-                        else:
-                            ai_review = {
-                                "approved": False, "quality": "weak",
-                                "rationale": "OpenAI ishlamadi va NVIDIA_API_KEY sozlanmagan; xavfsizlik uchun signal yuborilmadi.",
-                                "conflicts": [], "provider": "AI unavailable",
-                            }
-                    self.ai_review_cache[cache_key] = ai_review
-                    if len(self.ai_review_cache) > 100:
-                        self.ai_review_cache.pop(next(iter(self.ai_review_cache)))
-                if not ai_review.get("approved") or ai_review.get("quality") != "strong":
-                    direction = "WAIT"
-                    reason += f" {ai_review.get('provider', 'AI')} mustaqil tekshiruvi signalni tasdiqlamadi: " + ai_review.get("rationale", "dalil yetarli emas")
-                else:
-                    reason += f" {ai_review.get('provider', 'AI')} mustaqil reviewer tasdiqladi ({ai_review.get('quality', 'strong')}): {ai_review.get('rationale', '')}"
+            ai_review = {
+                "approved": True,
+                "quality": "technical",
+                "rationale": "Tahlil tashqi AI API’siz, yopilgan shamlar va texnik/risk filtrlari asosida bajarildi.",
+                "conflicts": [],
+                "provider": "Technical engine",
+            }
 
         # Do not alert on extreme volatility even if directional checks agree.
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
@@ -344,7 +246,7 @@ class Scanner:
                 f"📡 {'MT5 broker feed' if getattr(self.market, 'mt5_enabled', False) else 'Twelve Data API'}",
                 f"🧭 1h: {higher_1h} | 4h: {higher_4h} | 15m: {mid_15m} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
                 f"MTF confluence: {combined['confidence']}/100 (yutuq ehtimoli emas)",
-                f"🤖 OpenAI reviewer: {(ai_review or {}).get('quality', 'not run')} — {(ai_review or {}).get('rationale', 'candidate signal yo‘q yoki API sozlanmagan')}",
+                f"📊 Texnik tekshiruv: {(ai_review or {}).get('quality', 'not run')} — {(ai_review or {}).get('rationale', 'candidate signal yo‘q')}",
                 "Strategiya dalillari:",
             ])
             rows.extend(f"• {item}" for item in strategy["evidence"][:6])
