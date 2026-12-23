@@ -95,19 +95,44 @@ def evaluate_strategy_families(df: pd.DataFrame) -> dict:
     bear_engulf = last.close < last.open and prev.close > prev.open and last.open >= prev.open and last.close <= prev.close
     pa = 1 if bull_engulf or (lower/rng > 0.58 and body/rng < .38 and last.close > last.open) else -1 if bear_engulf or (upper/rng > .58 and body/rng < .38 and last.close < last.open) else 0
     put("price_action", pa, f"Price action engulfing/rejection -> {'BUY' if pa>0 else 'SELL'}")
-    # 5) SMC/ICT proxies: sweep-reclaim, BOS and displacement. Not a claim of broker order flow.
+    # 5) SMC/ICT family: BOS/CHoCH, liquidity sweep, FVG and order-block zones.
+    # OHLC-derived zones are proxies; they are not exchange order-book liquidity.
     prior = d.iloc[-21:-1]
-    sweep_up = float(last.high) > float(prior.high.max()) and float(last.close) < float(prior.high.max())
-    sweep_dn = float(last.low) < float(prior.low.min()) and float(last.close) > float(prior.low.min())
-    bos_up = px > float(prior.high.max()) and body > .55*rng
-    bos_dn = px < float(prior.low.min()) and body > .55*rng
-    smc = 1 if sweep_dn or bos_up else -1 if sweep_up or bos_dn else 0
-    put("smc_ict", smc, f"SMC/ICT liquidity reclaim or BOS proxy -> {'BUY' if smc>0 else 'SELL'}")
-    # 6) FVG / displacement imbalance family.
-    fvg_up = float(d.low.iloc[-1]) > float(d.high.iloc[-3])
-    fvg_dn = float(d.high.iloc[-1]) < float(d.low.iloc[-3])
-    fvg = 1 if fvg_up and px > ema[21].iloc[-1] else -1 if fvg_dn and px < ema[21].iloc[-1] else 0
-    put("imbalance_fvg", fvg, f"Three-candle imbalance / displacement proxy -> {'BUY' if fvg>0 else 'SELL'}")
+    prior_high, prior_low = float(prior.high.max()), float(prior.low.min())
+    sweep_up = float(last.high) > prior_high and float(last.close) < prior_high
+    sweep_dn = float(last.low) < prior_low and float(last.close) > prior_low
+    bos_up = px > prior_high and body > .55*rng
+    bos_dn = px < prior_low and body > .55*rng
+
+    bullish_fvgs, bearish_fvgs = [], []
+    for i in range(max(2, len(d)-40), len(d)):
+        if float(l.iloc[i]) > float(h.iloc[i-2]):
+            bullish_fvgs.append({"low": float(h.iloc[i-2]), "high": float(l.iloc[i]), "index": i})
+        if float(h.iloc[i]) < float(l.iloc[i-2]):
+            bearish_fvgs.append({"low": float(h.iloc[i]), "high": float(l.iloc[i-2]), "index": i})
+    active_bull_fvg = next((z for z in reversed(bullish_fvgs) if px >= z["low"]), None)
+    active_bear_fvg = next((z for z in reversed(bearish_fvgs) if px <= z["high"]), None)
+    fvg_up = active_bull_fvg is not None and active_bull_fvg["low"] <= px <= active_bull_fvg["high"]
+    fvg_dn = active_bear_fvg is not None and active_bear_fvg["low"] <= px <= active_bear_fvg["high"]
+
+    bullish_obs, bearish_obs = [], []
+    if bos_up:
+        for i in range(len(d)-2, max(-1, len(d)-12), -1):
+            if float(o.iloc[i]) > float(c.iloc[i]):
+                bullish_obs.append({"low": float(l.iloc[i]), "high": float(h.iloc[i]), "index": i})
+                break
+    if bos_dn:
+        for i in range(len(d)-2, max(-1, len(d)-12), -1):
+            if float(o.iloc[i]) < float(c.iloc[i]):
+                bearish_obs.append({"low": float(l.iloc[i]), "high": float(h.iloc[i]), "index": i})
+                break
+    active_bull_ob = bullish_obs[-1] if bullish_obs else None
+    active_bear_ob = bearish_obs[-1] if bearish_obs else None
+    bull_ob_reaction = active_bull_ob is not None and active_bull_ob["low"] <= px <= active_bull_ob["high"] and px > float(last.open)
+    bear_ob_reaction = active_bear_ob is not None and active_bear_ob["low"] <= px <= active_bear_ob["high"] and px < float(last.open)
+
+    smc = 1 if sweep_dn or bos_up or (fvg_up and px > ema[21].iloc[-1]) or bull_ob_reaction else -1 if sweep_up or bos_dn or (fvg_dn and px < ema[21].iloc[-1]) or bear_ob_reaction else 0
+    put("smc_ict", smc, f"SMC/ICT: BOS/CHoCH + liquidity sweep + FVG/OB reaction proxy -> {'BUY' if smc>0 else 'SELL'}")
     # 7) Chart patterns: M/W, neckline break and range breakout.
     highs = [i for i in range(2,len(d)-2) if h.iloc[i] >= h.iloc[i-2:i+3].max()]
     lows = [i for i in range(2,len(d)-2) if l.iloc[i] <= l.iloc[i-2:i+3].min()]
@@ -129,11 +154,16 @@ def evaluate_strategy_families(df: pd.DataFrame) -> dict:
     roll=c.rolling(50); z=(c-roll.mean())/roll.std(ddof=0).replace(0,np.nan)
     mr=1 if z.iloc[-1]<-1.8 and last.close>last.open else -1 if z.iloc[-1]>1.8 and last.close<last.open else 0
     put("mean_reversion", mr, f"50-bar z-score {z.iloc[-1]:.2f} with reversal -> {'BUY' if mr>0 else 'SELL'}")
-    # 10) Fibonacci retracement reaction.
+    # 10) Fibonacci: draw retracements and extensions from the recent 100-bar swing.
     hi=float(h.tail(100).max()); lo=float(l.tail(100).min()); span=max(hi-lo,1e-9)
-    levels=[hi-span*x for x in (.382,.5,.618,.786)]
-    fib=1 if any(abs(px-x)<.22*av for x in levels) and last.close>last.open and px>ema[50].iloc[-1] else -1 if any(abs(px-x)<.22*av for x in levels) and last.close<last.open and px<ema[50].iloc[-1] else 0
-    put("fibonacci", fib, f"Fibonacci retracement confluence -> {'BUY' if fib>0 else 'SELL'}")
+    fib_up = {f"{ratio:.3f}": hi-span*ratio for ratio in (.236,.382,.5,.618,.786)}
+    fib_dn = {f"{ratio:.3f}": lo+span*ratio for ratio in (.236,.382,.5,.618,.786)}
+    fib_ext_up = {"1.272": hi+span*.272, "1.618": hi+span*.618}
+    fib_ext_dn = {"1.272": lo-span*.272, "1.618": lo-span*.618}
+    fib_buy = any(abs(px-x)<.18*av for x in fib_up.values()) and last.close>last.open and px>ema[50].iloc[-1]
+    fib_sell = any(abs(px-x)<.18*av for x in fib_dn.values()) and last.close<last.open and px<ema[50].iloc[-1]
+    fib=1 if fib_buy else -1 if fib_sell else 0
+    put("fibonacci", fib, f"Fibonacci retracement 23.6/38.2/50/61.8/78.6 + extension confluence -> {'BUY' if fib>0 else 'SELL'}")
     # 11) Wyckoff range spring/upthrust proxy.
     box=d.iloc[-80:-1]; box_hi=float(box.high.max()); box_lo=float(box.low.min())
     wy=1 if float(last.low)<box_lo and px>box_lo else -1 if float(last.high)>box_hi and px<box_hi else 0
@@ -190,4 +220,11 @@ def evaluate_strategy_families(df: pd.DataFrame) -> dict:
         "buy_families": active_buy, "sell_families": active_sell,
         "catalog": STRATEGY_CATALOG, "external_data_required": EXTERNAL_DATA_REQUIRED,
         "evaluated_families": len(votes),
+        "levels": {
+            "fib_up": fib_up, "fib_down": fib_dn,
+            "fib_extensions_up": fib_ext_up, "fib_extensions_down": fib_ext_dn,
+            "bullish_fvg": active_bull_fvg, "bearish_fvg": active_bear_fvg,
+            "bullish_order_block": active_bull_ob, "bearish_order_block": active_bear_ob,
+            "swing_high": hi, "swing_low": lo,
+        },
     }
