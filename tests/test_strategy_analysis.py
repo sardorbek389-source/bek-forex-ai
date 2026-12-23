@@ -61,8 +61,9 @@ def test_strategy_families_are_counted_independently():
     result = analyze_previous_24h(make_trend("down"))
     votes = result["strategy_votes"]
     assert set(votes) == {
-        "trend", "momentum", "structure",
-        "break_of_structure", "liquidity", "candles",
+        "trend", "momentum", "structure", "break_of_structure", "liquidity",
+        "candles", "dmi_adx", "bollinger_reversal", "fibonacci_reaction",
+        "support_resistance", "stochastic_cross", "chart_patterns_mw",
     }
     assert result["buy_votes"] == sum(value > 0 for value in votes.values())
     assert result["sell_votes"] == sum(value < 0 for value in votes.values())
