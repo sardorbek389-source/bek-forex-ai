@@ -305,39 +305,36 @@ class Scanner:
                     f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}",
                     f"TP3: {fmt(tp3)}", "", f"Sabab: {reason}"]
         else:
-            rows = [f"🥇 {symbol}", "", "🟡 WAIT — hozir kirmang",
-                    f"Risk: {risk_label}", "", f"Sabab: {reason}"]
-            if strategy["direction"] == "BUY":
-                rows.append(f"Kuzatiladigan zona: {fmt(strategy['fib_382'])}–{fmt(strategy['fib_618'])}; keyingi breakout: {fmt(buy_trigger)}.")
-            elif strategy["direction"] == "SELL":
-                rows.append(f"Kuzatiladigan zona: {fmt(strategy['fib_618'])}–{fmt(strategy['fib_382'])}; keyingi breakout: {fmt(sell_trigger)}.")
-        rows.extend([
-            "",
-            f"📡 Data: {'MT5 broker feed' if getattr(self.market, 'mt5_enabled', False) else 'Twelve Data API'}",
-            f"🧭 1h: {higher_1h} | 4h: {higher_4h} | 15m: {mid_15m} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
-            f"MTF confluence: {combined['confidence']}/100 (yutuq ehtimoli emas)",
-            f"🤖 OpenAI reviewer: {(ai_review or {}).get('quality', 'not run')} — {(ai_review or {}).get('rationale', 'candidate signal yo‘q yoki API sozlanmagan')}",
-            "🧠 OLDINGI 24 SOAT STRATEGIYA TAHLILI",
-            f"Yo‘nalish: {strategy['direction']} | Watch bias: {strategy.get('bias') or 'yo‘q'} | Structure: {strategy.get('structure', 'N/A')} | Score: {strategy['score']} | Shamlar: {strategy['bars']}",
-            f"Mustaqil strategiya ovozlari: BUY {strategy.get('buy_votes', 0)} / SELL {strategy.get('sell_votes', 0)} | Tasdiqlangan sabablar: {len(aligned_reasons)}",
-            f"24h High: {fmt(strategy['range_high'])} | Low: {fmt(strategy['range_low'])}",
-            f"Support: {fmt(strategy['support'])} | Resistance: {fmt(strategy['resistance'])}",
-            f"EMA20: {fmt(strategy['ema20'])} | EMA50: {fmt(strategy['ema50'])} | RSI: {strategy['rsi']:.1f}",
-            f"Fibonacci 38.2%: {fmt(strategy['fib_382'])} | 61.8%: {fmt(strategy['fib_618'])}",
-            f"Har bir yopilgan 5m sham tekshirildi: bullish {strategy.get('bullish_candles', 0)}, bearish {strategy.get('bearish_candles', 0)} | oxirgi 5 sham: {strategy.get('last_five_sequence', 'N/A')}",
-            "Strategiya dalillari:",
-        ])
-        rows.extend(f"• {item}" for item in strategy["evidence"][:8])
-        if aligned_reasons:
-            rows.append("Yo‘nalishni qo‘llayotgan mustaqil dalillar:")
-            rows.extend(f"✓ {item}" for item in aligned_reasons[:5])
-        if opposing_reasons:
-            rows.append("Qarama-qarshi dalillar:")
-            rows.extend(f"⚠ {item}" for item in opposing_reasons[:4])
-        if ai_review and ai_review.get("conflicts"):
-            rows.append("AI e’tirozlari:")
-            rows.extend(f"• {item}" for item in ai_review["conflicts"][:4])
-        rows.append(f"\n⏱ Entry timeframe: {horizon} | Asosiy kontekst: oldingi 24 soat")
+            # No-trade is an internal state. Do not send the user a WAIT signal.
+            rows = [
+                f"🥇 {symbol}",
+                "",
+                "🔎 Tahlil yakunlandi — hozircha tasdiqlangan BUY/SELL yo‘q.",
+                "Avtomatik monitoring davom etadi; signal tasdiqlansa darhol xabar beraman.",
+                f"Qisqa sabab: {reason}",
+                f"1h {higher_1h} | 4h {higher_4h} | 15m {mid_15m} | {horizon} {selected['direction']}",
+                f"24h strategiya: BUY {strategy.get('buy_votes', 0)} / SELL {strategy.get('sell_votes', 0)}",
+            ]
+        if direction in ("BUY", "SELL"):
+            rows.extend([
+                "",
+                f"📡 {'MT5 broker feed' if getattr(self.market, 'mt5_enabled', False) else 'Twelve Data API'}",
+                f"🧭 1h: {higher_1h} | 4h: {higher_4h} | 15m: {mid_15m} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
+                f"MTF confluence: {combined['confidence']}/100 (yutuq ehtimoli emas)",
+                f"🤖 OpenAI reviewer: {(ai_review or {}).get('quality', 'not run')} — {(ai_review or {}).get('rationale', 'candidate signal yo‘q yoki API sozlanmagan')}",
+                "Strategiya dalillari:",
+            ])
+            rows.extend(f"• {item}" for item in strategy["evidence"][:6])
+            if aligned_reasons:
+                rows.append("Signalni qo‘llagan mustaqil strategiyalar:")
+                rows.extend(f"✓ {item}" for item in aligned_reasons[:6])
+            if opposing_reasons:
+                rows.append("Qarama-qarshi dalillar:")
+                rows.extend(f"⚠ {item}" for item in opposing_reasons[:3])
+            if ai_review and ai_review.get("conflicts"):
+                rows.append("AI e’tirozlari:")
+                rows.extend(f"• {item}" for item in ai_review["conflicts"][:3])
+            rows.append(f"\n⏱ Entry timeframe: {horizon} | Kontekst: oldingi 24 soat")
         message = "\n".join(rows)
         chart_levels = {
             "support": strategy["support"], "resistance": strategy["resistance"],
