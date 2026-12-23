@@ -19,7 +19,50 @@ class TwelveDataClient:
     def __init__(self, api_key: str):
         self.api_key = api_key
         self._cache: dict[tuple[str, str], tuple[float, pd.DataFrame]] = {}
+        self._quote_cache: dict[str, tuple[float, dict]] = {}
         self._rate_limited_until = 0.0
+        self._rate_limit_kind = ""
+        self._rate_limit_detail = ""
+
+    def _ensure_not_limited(self) -> None:
+        remaining = self._rate_limited_until - time.monotonic()
+        if remaining > 0:
+            seconds = max(1, int(remaining))
+            if self._rate_limit_kind == "quota":
+                raise MarketDataError(
+                    f"Twelve Data API kredit kvotasi tugagan yoki yetarli emas. "
+                    f"Avtomatik so‘rovlar vaqtincha to‘xtatilgan ({seconds} soniya qoldi). "
+                    f"Provider javobi: {self._rate_limit_detail or 'quota exhausted'}"
+                )
+            raise MarketDataError(
+                f"Twelve Data qisqa muddatli rate-limit qo‘ydi. "
+                f"Avtomatik so‘rovlar {seconds} soniyaga to‘xtatildi."
+            )
+
+    def _set_rate_limit(self, kind: str, detail: str = "", retry_after: str | None = None) -> None:
+        # Credit exhaustion is distinct from a burst/throughput 429. Do not
+        # hammer the provider; re-check quota at a slow cadence.
+        if kind == "quota":
+            cooldown = 3600
+        else:
+            try:
+                cooldown = max(30, min(900, int(float(retry_after)))) if retry_after else 60
+            except (TypeError, ValueError):
+                cooldown = 60
+        self._rate_limit_kind = kind
+        self._rate_limit_detail = detail[:240]
+        self._rate_limited_until = time.monotonic() + cooldown
+        log.warning("Twelve Data %s limit; requests paused for %s seconds: %s",
+                    kind, cooldown, self._rate_limit_detail)
+
+    @staticmethod
+    def _quota_exhausted(message: str, code: str = "") -> bool:
+        text = f"{code} {message}".lower()
+        return any(term in text for term in (
+            "run out of api credits", "credits for the day", "daily api limit",
+            "monthly api limit", "quota exhausted", "credits exhausted",
+            "not enough api credits", "api credits have been used",
+        ))
 
     @staticmethod
     def _normalise_quote(payload: dict, fetched_at=None) -> dict:
@@ -63,14 +106,29 @@ class TwelveDataClient:
     async def quote(self, symbol: str) -> dict:
         if not self.api_key:
             raise MarketDataError("TWELVEDATA_API_KEY sozlanmagan.")
+        cached = self._quote_cache.get(symbol)
+        now = time.monotonic()
+        if cached and now - cached[0] < 15:
+            return dict(cached[1])
+        self._ensure_not_limited()
         params = {"symbol": symbol, "apikey": self.api_key, "format": "JSON"}
         try:
             async with httpx.AsyncClient(timeout=15) as client:
                 response = await client.get("https://api.twelvedata.com/quote", params=params)
+                if response.status_code == 429:
+                    detail = response.text
+                    quota = self._quota_exhausted(detail)
+                    self._set_rate_limit("quota" if quota else "burst", detail,
+                                         response.headers.get("Retry-After"))
+                    self._ensure_not_limited()
                 response.raise_for_status()
                 payload = response.json()
                 if payload.get("status") == "error":
-                    raise MarketDataError(str(payload.get("message") or "Twelve Data quote topilmadi."))
+                    detail = str(payload.get("message") or "Twelve Data quote topilmadi.")
+                    code = str(payload.get("code", ""))
+                    if self._quota_exhausted(detail, code):
+                        self._set_rate_limit("quota", detail)
+                    raise MarketDataError(detail)
 
                 # Prefer genuine bid/ask when the provider supplies them.
                 try:
@@ -82,16 +140,39 @@ class TwelveDataClient:
                     price_response = await client.get(
                         "https://api.twelvedata.com/price", params=params
                     )
+                    if price_response.status_code == 429:
+                        detail = price_response.text
+                        quota = self._quota_exhausted(detail)
+                        self._set_rate_limit("quota" if quota else "burst", detail,
+                                             price_response.headers.get("Retry-After"))
+                        self._ensure_not_limited()
                     price_response.raise_for_status()
                     price_payload = price_response.json()
                     if price_payload.get("status") == "error":
-                        raise MarketDataError(str(price_payload.get("message") or "Twelve Data live price topilmadi."))
-                    return self._normalise_quote(price_payload)
-                except (httpx.HTTPError, MarketDataError):
+                        detail = str(price_payload.get("message") or "Twelve Data live price topilmadi.")
+                        code = str(price_payload.get("code", ""))
+                        if self._quota_exhausted(detail, code):
+                            self._set_rate_limit("quota", detail)
+                        raise MarketDataError(detail)
+                    result = self._normalise_quote(price_payload)
+                    self._quote_cache[symbol] = (time.monotonic(), result)
+                    return dict(result)
+                except MarketDataError as exc:
+                    if self._rate_limited_until > time.monotonic():
+                        raise
                     # Some symbols/plans expose the last close in /quote even
                     # when /price is unavailable. Use it only as an indicative
                     # reference and never label it a broker execution quote.
-                    return self._normalise_quote(payload)
+                    result = self._normalise_quote(payload)
+                    self._quote_cache[symbol] = (time.monotonic(), result)
+                    return dict(result)
+                except httpx.HTTPError:
+                    # Some symbols/plans expose the last close in /quote even
+                    # when /price is unavailable. Use it only as an indicative
+                    # reference and never label it a broker execution quote.
+                    result = self._normalise_quote(payload)
+                    self._quote_cache[symbol] = (time.monotonic(), result)
+                    return dict(result)
         except MarketDataError:
             raise
         except (httpx.HTTPError, ValueError) as exc:
@@ -115,11 +196,7 @@ class TwelveDataClient:
                 # candle count and reports a precise data-depth error if needed.
                 return cached_frame.tail(outputsize).copy()
 
-        if now < self._rate_limited_until:
-            remaining = max(1, int(self._rate_limited_until - now))
-            raise MarketDataError(
-                f"Twelve Data vaqtinchalik rate-limit holatida. {remaining} soniyadan keyin qayta urinib ko‘ring."
-            )
+        self._ensure_not_limited()
 
         params = {"symbol": symbol, "interval": interval, "outputsize": outputsize,
                   "apikey": self.api_key, "format": "JSON", "timezone": "UTC"}
@@ -131,21 +208,23 @@ class TwelveDataClient:
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
             if status == 429:
-                self._rate_limited_until = time.monotonic() + 900
-                raise MarketDataError(
-                    "Twelve Data API limiti (HTTP 429). Yangi so‘rovlar 15 daqiqaga to‘xtatildi; API kvotasi yoki tarifini tekshiring."
-                ) from exc
+                detail = exc.response.text
+                quota = self._quota_exhausted(detail)
+                self._set_rate_limit("quota" if quota else "burst", detail,
+                                     exc.response.headers.get("Retry-After"))
+                self._ensure_not_limited()
             raise MarketDataError(f"Market-data serveri HTTP {status} xatosini qaytardi.") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise MarketDataError(f"Market-data serveriga ulanish xatosi: {exc}") from exc
         # Twelve Data may return quota errors in a JSON body with HTTP 200.
         api_code = str(payload.get("code", ""))
         api_message = str(payload.get("message", ""))
-        if api_code == "429" or "run out of api" in api_message.lower() or "api credits" in api_message.lower():
-            self._rate_limited_until = time.monotonic() + 900
-            raise MarketDataError(
-                "Twelve Data API kredit/so‘rov limiti tugadi. 15 daqiqa so‘rovlar to‘xtatildi; kvota va tarifni tekshiring."
-            )
+        if self._quota_exhausted(api_message, api_code):
+            self._set_rate_limit("quota", api_message or api_code)
+            self._ensure_not_limited()
+        if api_code == "429":
+            self._set_rate_limit("burst", api_message or api_code)
+            self._ensure_not_limited()
         if payload.get("status") == "error" or "values" not in payload:
             raise MarketDataError(api_message or "Bozor ma'lumoti topilmadi.")
         df = pd.DataFrame(payload["values"])
