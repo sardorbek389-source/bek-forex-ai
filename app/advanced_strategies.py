@@ -15,6 +15,7 @@ from app.analysis_engine import _rsi
 STRATEGY_CATALOG = {
     "trend": ["EMA/SMA 9-21-50-200", "Supertrend proxy", "Ichimoku cloud", "ADX/DMI", "Donchian trend"],
     "momentum": ["RSI", "MACD", "Stochastic", "CCI", "Williams %R", "MFI/OBV proxy"],
+    "market_structure": ["higher highs/higher lows", "lower highs/lower lows", "BOS/CHoCH swing sequence"],
     "price_action": ["support/resistance", "supply/demand", "breakout/retest", "false breakout", "pin bar", "engulfing", "inside/outside bar", "fakey", "range", "pullback"],
     "smc_ict": ["BOS", "CHoCH/MSS", "liquidity sweep", "FVG/IFVG", "order-block proxy", "breaker/mitigation proxy", "premium/discount", "OTE", "Turtle Soup", "displacement"],
     "chart_patterns": ["M/W", "double/triple top-bottom", "head-and-shoulders proxy", "triangles", "flags/pennants", "wedges", "rectangle", "V/inverted-V"],
@@ -133,6 +134,27 @@ def evaluate_strategy_families(df: pd.DataFrame) -> dict:
 
     smc = 1 if sweep_dn or bos_up or (fvg_up and px > ema[21].iloc[-1]) or bull_ob_reaction else -1 if sweep_up or bos_dn or (fvg_dn and px < ema[21].iloc[-1]) or bear_ob_reaction else 0
     put("smc_ict", smc, f"SMC/ICT: BOS/CHoCH + liquidity sweep + FVG/OB reaction proxy -> {'BUY' if smc>0 else 'SELL'}")
+    # 6) Market structure: confirmed 5-candle swing pivots, HH/HL vs LH/LL.
+    swing_highs = [(i, float(h.iloc[i])) for i in range(2, len(d)-2)
+                   if float(h.iloc[i]) >= float(h.iloc[i-2:i+3].max())]
+    swing_lows = [(i, float(l.iloc[i])) for i in range(2, len(d)-2)
+                  if float(l.iloc[i]) <= float(l.iloc[i-2:i+3].min())]
+    structure = 0
+    structure_label = "RANGE / aralash"
+    if len(swing_highs) >= 2 and len(swing_lows) >= 2:
+        hh = swing_highs[-1][1] > swing_highs[-2][1]
+        hl = swing_lows[-1][1] > swing_lows[-2][1]
+        lh = swing_highs[-1][1] < swing_highs[-2][1]
+        ll = swing_lows[-1][1] < swing_lows[-2][1]
+        if hh and hl:
+            structure, structure_label = 1, "UPTREND: Higher High + Higher Low (HH/HL)"
+        elif lh and ll:
+            structure, structure_label = -1, "DOWNTREND: Lower High + Lower Low (LH/LL)"
+        elif hh and ll:
+            structure_label = "TRANSITION: Higher High + Lower Low"
+        elif lh and hl:
+            structure_label = "TRANSITION: Lower High + Higher Low"
+    put("market_structure", structure, f"Market structure: {structure_label} -> {'BUY' if structure>0 else 'SELL'}")
     # 7) Chart patterns: M/W, neckline break and range breakout.
     highs = [i for i in range(2,len(d)-2) if h.iloc[i] >= h.iloc[i-2:i+3].max()]
     lows = [i for i in range(2,len(d)-2) if l.iloc[i] <= l.iloc[i-2:i+3].min()]
@@ -239,6 +261,23 @@ def evaluate_strategy_families(df: pd.DataFrame) -> dict:
         "buy_families": active_buy, "sell_families": active_sell,
         "catalog": STRATEGY_CATALOG, "external_data_required": EXTERNAL_DATA_REQUIRED,
         "evaluated_families": len(votes),
+        "indicator_snapshot": {
+            "rsi_14": round(float(rsi.iloc[-1]), 2),
+            "macd": round(float(macd.iloc[-1]), 5),
+            "macd_signal": round(float(macds.iloc[-1]), 5),
+            "ema_9": round(float(ema[9].iloc[-1]), 3),
+            "ema_21": round(float(ema[21].iloc[-1]), 3),
+            "ema_50": round(float(ema[50].iloc[-1]), 3),
+            "ema_100": round(float(ema[100].iloc[-1]), 3),
+            "ema_200": round(float(ema[200].iloc[-1]), 3),
+            "adx_14": round(float(adx.iloc[-1]), 2),
+            "plus_di": round(float(plus.iloc[-1]), 2),
+            "minus_di": round(float(minus.iloc[-1]), 2),
+            "stochastic_k": round(float(k.iloc[-1]), 2),
+            "cci_20": round(float(cci.iloc[-1]), 2),
+            "atr_14": round(float(av), 4),
+            "market_structure": structure_label,
+        },
         "levels": {
             "fib_up": fib_up, "fib_down": fib_dn,
             "fib_extensions_up": fib_ext_up, "fib_extensions_down": fib_ext_dn,
