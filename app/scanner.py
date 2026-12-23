@@ -301,6 +301,14 @@ class Scanner:
         else:
             reason = f"BUY {len(buy_reasons)} / SELL {len(sell_reasons)} aniq strategiya dalili. Yo‘nalish va entry sham tasdig‘i bir tomonga mos kelmadi; signal yuborilmadi."
 
+        if direction in ("BUY", "SELL") and calendar_state.get("blocked"):
+            direction = "WAIT"
+            if calendar_state.get("events"):
+                names = ", ".join(e["event"] for e in calendar_state["events"][:3])
+                reason += f" USD yuqori ta’sirli yangilik oynasi ({names}); yangilik atrofida savdo bloklandi."
+            else:
+                reason += " Iqtisodiy kalendar tekshiruvi yo‘q yoki API xatosi; xavfsizlik uchun signal bloklandi."
+
         ai_review = None
         if direction in ("BUY", "SELL"):
             # No AI key/reviewer or API failure means fail-closed: never fabricate approval.
@@ -316,7 +324,7 @@ class Scanner:
                     "strategy_votes": strategy.get("strategy_votes", {}),
                     "strategy_reasons": aligned_reasons,
                     "opposing_reasons": opposing_reasons,
-                    "risk_label": risk_label, "atr": atr, "price": price,
+                    "risk_label": risk_label, "atr": atr, "price": price, "live_bid": bid, "live_ask": ask, "spread": spread, "quote_time_utc": str(quote_time),
                     "market_data_source": "MT5" if getattr(self.market, "mt5_enabled", False) else "Twelve Data",
                 }
                 try:
@@ -343,7 +351,7 @@ class Scanner:
 
         entry = sl = tp1 = tp2 = tp3 = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
-            entry = price
+            entry = ask if direction == "BUY" else bid
             recent_structure = selected_df.tail(20)
             if direction == "BUY":
                 structural_distance = entry - float(recent_structure.low.min()) + 0.20 * atr
