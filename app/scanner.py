@@ -384,17 +384,24 @@ class Scanner:
                 tp1, tp2, tp3 = (entry - stop_distance, entry - 1.5 * stop_distance,
                                 entry - 2.0 * stop_distance)
 
-        fmt = lambda x: self._fmt(float(x), symbol)
+        quote_digits = int(quote.get("digits") or (3 if "JPY" in symbol else 2 if symbol in ("XAU/USD", "XAG/USD") else 5))
+        fmt = lambda x: f"{float(x):.{quote_digits}f}"
         local_now = datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Tashkent"))
         candle_time = pd.to_datetime(last_entry.datetime, utc=True).to_pydatetime().astimezone(ZoneInfo("Asia/Tashkent"))
         quote_local = quote_time.to_pydatetime().astimezone(ZoneInfo("Asia/Tashkent"))
         next_bar_utc = (now_utc.floor("5min") + pd.Timedelta(minutes=5)).to_pydatetime()
         next_bar_local = next_bar_utc.astimezone(ZoneInfo("Asia/Tashkent"))
         calendar_line = "USD economic calendar: checked; no high-impact event in blackout window."
-        if calendar_state.get("blocked"):
-            calendar_line = "USD economic calendar: BLOCKED."
+        if calendar_state.get("events"):
+            event_notes = []
+            for event in calendar_state["events"][:3]:
+                event_local = event["time_utc"].astimezone(ZoneInfo("Asia/Tashkent"))
+                event_notes.append(f"{event['event']} at {event_local:%H:%M} ({event['minutes_until']} min)")
+            calendar_line = "USD NEWS BLACKOUT: " + "; ".join(event_notes)
+        elif calendar_state.get("blocked"):
+            calendar_line = "USD economic calendar: BLOCKED — " + str(calendar_state.get("error") or "calendar unavailable")
         elif calendar_state.get("error"):
-            calendar_line = "USD economic calendar: unavailable."
+            calendar_line = "USD economic calendar: unavailable — " + str(calendar_state["error"])
         if direction == "BUY":
             rows = [f"🥇 {symbol}", "", f"🟢 BUY — broker ASK entry: {fmt(entry)}",
                     f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}", f"TP3: {fmt(tp3)}",
