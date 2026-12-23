@@ -23,6 +23,13 @@ class SignalStore:
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1),
                 chat_id INTEGER NOT NULL,
                 created_at TEXT NOT NULL)""")
+            # Allow exactly two private Telegram operators. Migrate the existing
+            # single owner into the new table without changing their access.
+            con.execute("""CREATE TABLE IF NOT EXISTS bot_operators (
+                chat_id INTEGER PRIMARY KEY,
+                created_at TEXT NOT NULL)""")
+            con.execute("""INSERT OR IGNORE INTO bot_operators(chat_id,created_at)
+                SELECT chat_id,created_at FROM bot_owner WHERE singleton=1""")
             con.execute("""CREATE TABLE IF NOT EXISTS signal_confirmation (
                 symbol TEXT PRIMARY KEY, direction TEXT NOT NULL,
                 last_candle TEXT NOT NULL, consecutive_count INTEGER NOT NULL)""")
@@ -34,19 +41,29 @@ class SignalStore:
         return sqlite3.connect(self.path)
 
     def claim_owner(self, chat_id: int) -> bool:
-        """Atomically bind this private bot instance to its first operator."""
+        """Authorize the existing operator plus at most one additional account."""
         with self._connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            exists = con.execute(
+                "SELECT 1 FROM bot_operators WHERE chat_id=?", (chat_id,)
+            ).fetchone()
+            if exists:
+                return True
+            count = con.execute("SELECT COUNT(*) FROM bot_operators").fetchone()[0]
+            if count >= 2:
+                return False
             con.execute(
-                "INSERT OR IGNORE INTO bot_owner(singleton,chat_id,created_at) VALUES(1,?,?)",
+                "INSERT INTO bot_operators(chat_id,created_at) VALUES(?,?)",
                 (chat_id, datetime.now(timezone.utc).isoformat()),
             )
-            row = con.execute("SELECT chat_id FROM bot_owner WHERE singleton=1").fetchone()
-            return bool(row and int(row[0]) == int(chat_id))
+            return True
 
     def is_owner(self, chat_id: int) -> bool:
         with self._connect() as con:
-            row = con.execute("SELECT chat_id FROM bot_owner WHERE singleton=1").fetchone()
-            return bool(row and int(row[0]) == int(chat_id))
+            row = con.execute(
+                "SELECT 1 FROM bot_operators WHERE chat_id=?", (chat_id,)
+            ).fetchone()
+            return bool(row)
 
     def add(self, symbol: str, direction: str, confidence: int, summary: str):
         with self._connect() as con:
