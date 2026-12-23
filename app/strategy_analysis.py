@@ -168,6 +168,95 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
     elif bullish_engulfs >= max(3, bearish_engulfs * 1.5) and bullish_impulses > bearish_impulses:
         candle_vote = 1
 
+    # Additional independent strategy families (closed candles only).
+    # DMI/ADX trend-strength confirmation.
+    plus_dm = window.high.diff()
+    minus_dm = -window.low.diff()
+    tr_series = pd.concat([
+        window.high - window.low,
+        (window.high - window.close.shift()).abs(),
+        (window.low - window.close.shift()).abs(),
+    ], axis=1).max(axis=1)
+    atr_series = tr_series.ewm(alpha=1/14, adjust=False).mean()
+    plus_di_series = 100 * plus_dm.where((plus_dm > minus_dm) & (plus_dm > 0), 0).ewm(alpha=1/14, adjust=False).mean() / atr_series.replace(0, 1e-9)
+    minus_di_series = 100 * minus_dm.where((minus_dm > plus_dm) & (minus_dm > 0), 0).ewm(alpha=1/14, adjust=False).mean() / atr_series.replace(0, 1e-9)
+    dx_series = 100 * (plus_di_series - minus_di_series).abs() / (plus_di_series + minus_di_series).replace(0, 1e-9)
+    adx_series = dx_series.ewm(alpha=1/14, adjust=False).mean()
+    adx_value = float(adx_series.iloc[-1])
+    dmi_vote = 1 if adx_value >= 18 and plus_di_series.iloc[-1] > minus_di_series.iloc[-1] else -1 if adx_value >= 18 and minus_di_series.iloc[-1] > plus_di_series.iloc[-1] else 0
+    evidence.append(f"DMI/ADX: ADX {adx_value:.1f}, +DI {plus_di_series.iloc[-1]:.1f}, -DI {minus_di_series.iloc[-1]:.1f}")
+
+    # Bollinger mean-reversion setup; requires a closed-candle reversal.
+    bb_mid = close.rolling(20).mean()
+    bb_std = close.rolling(20).std(ddof=0)
+    bb_upper, bb_lower = bb_mid + 2 * bb_std, bb_mid - 2 * bb_std
+    bollinger_vote = 0
+    if current <= float(bb_lower.iloc[-1]) and rsi_value < 38 and last.close > last.open:
+        bollinger_vote = 1
+    elif current >= float(bb_upper.iloc[-1]) and rsi_value > 62 and last.close < last.open:
+        bollinger_vote = -1
+    evidence.append(f"Bollinger(20,2): close {current:.2f}; bands {bb_lower.iloc[-1]:.2f}/{bb_upper.iloc[-1]:.2f}")
+
+    # Fibonacci retracement reaction: confluence with a directional rejection candle.
+    fib_high, fib_low = float(window.high.max()), float(window.low.min())
+    fib_span = max(fib_high - fib_low, 1e-9)
+    fib_382_level, fib_618_level = fib_high - fib_span * .382, fib_high - fib_span * .618
+    fib_tolerance = max(float(atr.iloc[-1]) * .20, current * .0002)
+    fib_vote = 0
+    if structure == "BUY" and min(abs(current - fib_382_level), abs(current - fib_618_level)) <= fib_tolerance and last.close > last.open:
+        fib_vote = 1
+    elif structure == "SELL" and min(abs(current - fib_382_level), abs(current - fib_618_level)) <= fib_tolerance and last.close < last.open:
+        fib_vote = -1
+    evidence.append(f"Fibonacci: 38.2% {fib_382_level:.2f}, 61.8% {fib_618_level:.2f}")
+
+    # Support/resistance breakout or rejection using the preceding 48 closed bars.
+    sr_window = window.iloc[-49:-1]
+    sr_vote = 0
+    if len(sr_window) >= 30:
+        resistance_48, support_48 = float(sr_window.high.max()), float(sr_window.low.min())
+        if current > resistance_48 and last.close > last.open:
+            sr_vote = 1
+        elif current < support_48 and last.close < last.open:
+            sr_vote = -1
+        elif float(last.high) > resistance_48 and current < resistance_48:
+            sr_vote = -1
+        elif float(last.low) < support_48 and current > support_48:
+            sr_vote = 1
+    evidence.append("Support/resistance: " + ("BUY breakout/reclaim" if sr_vote > 0 else "SELL breakout/rejection" if sr_vote < 0 else "range ichida"))
+
+    # Stochastic oscillator crossover, confirmed by the current candle.
+    lowest_14, highest_14 = low.rolling(14).min(), high.rolling(14).max()
+    stoch_k = 100 * (close - lowest_14) / (highest_14 - lowest_14).replace(0, 1e-9)
+    stoch_d = stoch_k.rolling(3).mean()
+    stoch_vote = 0
+    if len(stoch_k) >= 3 and stoch_k.iloc[-2] <= stoch_d.iloc[-2] and stoch_k.iloc[-1] > stoch_d.iloc[-1] and stoch_k.iloc[-1] < 35:
+        stoch_vote = 1
+    elif len(stoch_k) >= 3 and stoch_k.iloc[-2] >= stoch_d.iloc[-2] and stoch_k.iloc[-1] < stoch_d.iloc[-1] and stoch_k.iloc[-1] > 65:
+        stoch_vote = -1
+    evidence.append(f"Stochastic(14,3): K {stoch_k.iloc[-1]:.1f}, D {stoch_d.iloc[-1]:.1f}")
+
+    # Double-top / double-bottom (M/W) approximation from separated swing points.
+    pattern_vote = 0
+    pattern_window = window.tail(100).reset_index(drop=True)
+    pivot_highs = [i for i in range(2, len(pattern_window)-2)
+                   if pattern_window.high.iloc[i] >= pattern_window.high.iloc[i-2:i+3].max()]
+    pivot_lows = [i for i in range(2, len(pattern_window)-2)
+                  if pattern_window.low.iloc[i] <= pattern_window.low.iloc[i-2:i+3].min()]
+    pattern_tol = max(float(atr.iloc[-1]) * .35, current * .0003)
+    if len(pivot_highs) >= 2:
+        p1, p2 = pivot_highs[-2], pivot_highs[-1]
+        h1, h2 = float(pattern_window.high.iloc[p1]), float(pattern_window.high.iloc[p2])
+        neckline = float(pattern_window.low.iloc[p1:p2+1].min())
+        if p2 - p1 >= 5 and abs(h1-h2) <= pattern_tol and current < neckline:
+            pattern_vote = -1
+    if len(pivot_lows) >= 2:
+        p1, p2 = pivot_lows[-2], pivot_lows[-1]
+        l1, l2 = float(pattern_window.low.iloc[p1]), float(pattern_window.low.iloc[p2])
+        neckline = float(pattern_window.high.iloc[p1:p2+1].max())
+        if p2 - p1 >= 5 and abs(l1-l2) <= pattern_tol and current > neckline:
+            pattern_vote = 1
+    evidence.append("Chart pattern: " + ("M/double-top breakdown" if pattern_vote < 0 else "W/double-bottom breakout" if pattern_vote > 0 else "confirmed M/W pattern not found"))
+
     strategy_votes = {
         "trend": trend_vote,
         "momentum": momentum_vote,
@@ -175,6 +264,12 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         "break_of_structure": bos_vote,
         "liquidity": liquidity_vote,
         "candles": candle_vote,
+        "dmi_adx": dmi_vote,
+        "bollinger_reversal": bollinger_vote,
+        "fibonacci_reaction": fib_vote,
+        "support_resistance": sr_vote,
+        "stochastic_cross": stoch_vote,
+        "chart_patterns_mw": pattern_vote,
     }
     vote_labels = {
         "trend": "24h EMA trend",
@@ -183,6 +278,12 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         "break_of_structure": "20-candle BOS",
         "liquidity": "Liquidity sweep/reclaim",
         "candles": "Engulfing + impulse candle pressure",
+        "dmi_adx": "ADX + Directional Movement Index",
+        "bollinger_reversal": "Bollinger Bands mean-reversion",
+        "fibonacci_reaction": "Fibonacci 38.2/61.8 reaction",
+        "support_resistance": "Support/resistance breakout or rejection",
+        "stochastic_cross": "Stochastic oscillator crossover",
+        "chart_patterns_mw": "M/W double-top or double-bottom pattern",
     }
     strategy_reasons = [
         f"{vote_labels[name]}: {'BUY' if vote > 0 else 'SELL'}"
@@ -219,6 +320,7 @@ def analyze_previous_24h(df: pd.DataFrame) -> dict:
         "direction": direction, "bias": bias, "structure": structure,
         "score": score, "strategy_votes": strategy_votes,
         "strategy_reasons": strategy_reasons,
+        "strategy_diagnostics": evidence,
         "buy_votes": buy_votes, "sell_votes": sell_votes,
         "bars": len(window),
         "bullish_candles": bullish_count, "bearish_candles": bearish_count,
