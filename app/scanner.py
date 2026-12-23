@@ -406,6 +406,11 @@ class Scanner:
         local_now = datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Tashkent"))
         candle_time = pd.to_datetime(last_entry.datetime, utc=True).to_pydatetime().astimezone(ZoneInfo("Asia/Tashkent"))
         quote_local = quote_time.to_pydatetime().astimezone(ZoneInfo("Asia/Tashkent"))
+        quote_description = (
+            f"Price feed: {quote_source} | {quote_local:%H:%M:%S} | reference only, broker Bid/Ask unavailable"
+            if indicative_quote else
+            f"Broker quote: {quote_local:%H:%M:%S} | Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f}"
+        )
         bar_minutes = {"1m": 1, "5m": 5, "10m": 10, "15m": 15, "30m": 30}[horizon]
         entry_deadline_utc = candle_time.astimezone(timezone.utc) + pd.Timedelta(minutes=bar_minutes * 3)
         entry_deadline_local = entry_deadline_utc.astimezone(ZoneInfo("Asia/Tashkent"))
@@ -427,7 +432,7 @@ class Scanner:
                     f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}", f"TP3: {fmt(tp3)}",
                     f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
                     f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
-                    f"Price feed: {quote_source} | {quote_local:%H:%M:%S} | {'broker Bid/Ask unavailable; reference only' if indicative_quote else f'Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f}'}",
+                    quote_description,
                     f"Entry zone: {buy_entry_zone[0]:.{quote_digits}f}–{buy_entry_zone[1]:.{quote_digits}f}",
                     f"Entry validity: next 2 closed {horizon} candles; expire {entry_deadline_local:%H:%M:%S} Tashkent.",
                     f"TP1 pace estimate: ~{max(1, math.ceil(abs(tp1-entry)/expected_move))} candles (~{max(1, math.ceil(abs(tp1-entry)/expected_move))*bar_minutes} min); estimate, not a deadline.",
@@ -437,7 +442,7 @@ class Scanner:
                     f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}", f"TP3: {fmt(tp3)}",
                     f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
                     f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
-                    f"Live quote time: {quote_local:%H:%M:%S} | Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f}",
+                    quote_description,
                     f"Entry zone: {sell_entry_zone[0]:.{quote_digits}f}–{sell_entry_zone[1]:.{quote_digits}f}",
                     f"Entry validity: next 2 closed {horizon} candles; expire {entry_deadline_local:%H:%M:%S} Tashkent.",
                     f"TP1 pace estimate: ~{max(1, math.ceil(abs(entry-tp1)/expected_move))} candles (~{max(1, math.ceil(abs(entry-tp1)/expected_move))*bar_minutes} min); estimate, not a deadline.",
