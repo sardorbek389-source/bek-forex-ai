@@ -100,8 +100,9 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-    # Re-scan once per minute; de-duplicate alerts by direction and closed candle.
-    last_alert: dict[tuple[str, str], tuple[str, str]] = {}\n    last_report: dict[tuple[str, str], str] = {}
+    # Scan every 10 minutes; send one analysis report per newly closed 10m candle.
+    last_alert: dict[tuple[str, str], tuple[str, str]] = {}
+    last_report: dict[tuple[str, str], str] = {}
 
     while True:
         try:
@@ -133,7 +134,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
 
                     # Every new closed entry candle gets a detailed Telegram report,
                     # even when no trade qualifies. BUY/SELL alerts remain distinct.
-                    report = heading + "\\n\\n" + result
+                    report = heading + "\n\n" + result
                     try:
                         await bot.send_message(chat_id, report[:4090])
                         log.info("Telegram Gold analysis report sent to chat %s (direction=%s, candle=%s)", chat_id, direction or "NO TRADE", candle_stamp)
