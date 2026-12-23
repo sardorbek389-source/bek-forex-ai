@@ -24,6 +24,7 @@ STRATEGY_CATALOG = {
     "fibonacci": ["retracement 38.2/50/61.8/78.6", "extensions 127.2/161.8", "confluence"],
     "market_profile_proxy": ["rolling value area", "POC proxy", "auction rejection"],
     "statistical": ["mean reversion", "z-score", "linear regression channel", "adaptive trend", "Donchian breakout"],
+    "machine_learning_research": ["XGBoost", "Random Forest", "LSTM", "Hidden Markov Models", "Bayesian models", "Reinforcement Learning"],
     "session": ["Asia range", "London/NY breakout", "previous day/week levels", "daily open"],
 }
 
@@ -32,6 +33,7 @@ EXTERNAL_DATA_REQUIRED = {
     "fundamentals": "Economic calendar and news sentiment require a live news/calendar provider.",
     "cross_market": "DXY, Treasury real yields and COMEX futures confirmation require separate feeds.",
     "open_interest": "Futures open interest is not present in spot XAUUSD OHLC candles.",
+    "trained_ml": "XGBoost, Random Forest, LSTM, HMM and reinforcement-learning models require a timestamp-clean historical dataset, walk-forward training, leakage controls and out-of-sample validation; untrained models are not allowed to vote.",
 }
 
 
