@@ -62,7 +62,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             "XAU/USD bozoridan jonli ma’lumot olinmoqda. "
             "Yopilgan shamlar, 24 soatlik strategiyalar va 1h/4h/15m tasdiqlari tekshirilmoqda.\n"
             "Tahlil tugashi bilan natija shu xabarda chiqadi.\n\n"
-            "Avtomatik monitoring ham yoqildi: tasdiqlangan BUY/SELL bo‘lsa darhol xabar keladi.",
+            "Avtomatik monitoring yoqildi: bozor har 1 daqiqada qayta tekshiriladi; tasdiqlangan BUY/SELL bo‘lsa xabar keladi.",
         )
 
     @dp.message(Command("signal"))
@@ -100,9 +100,8 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-    # Scan every 30 seconds; only a new closed 5m candle can trigger a new alert.
+    # Re-scan once per minute; de-duplicate alerts by direction and closed candle.
     last_alert: dict[tuple[str, str], tuple[str, str]] = {}
-    last_processed_candle: dict[tuple[str, str], str] = {}
 
     while True:
         try:
@@ -116,33 +115,31 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     async with SCAN_LOCK:
                         result = await scanner.scan(symbol, horizon=horizon)
                     candle_stamp = getattr(scanner, "last_scan_candle", None)
-                    if not candle_stamp or candle_stamp == last_processed_candle.get(key):
+                    if not candle_stamp:
                         continue
-                    last_processed_candle[key] = candle_stamp
 
                     direction = (
                         "BUY" if "🟢 BUY" in result else
                         "SELL" if "🔴 SELL" in result else None
                     )
                     if direction is None:
-                        last_alert.pop(key, None)
                         log.info("Gold scan %s: no confirmed setup on candle %s", symbol, candle_stamp)
                         continue
 
                     reasons = getattr(scanner, "last_signal_reasons", [])
-                    if len(reasons) < 4:
-                        log.warning("Gold candidate suppressed: only %s evidence items", len(reasons))
+                    if not reasons:
+                        log.warning("Gold candidate suppressed: no clear aligned evidence")
                         continue
 
-                    previous = last_alert.get(key)
-                    if previous and previous[0] == direction:
+                    alert_key = (direction, candle_stamp)
+                    if last_alert.get(key) == alert_key:
                         continue
 
                     alert = (
                         "🔔 BEK GOLD AI — TASDIQLANGAN SIGNAL\n\n"
                         + result
-                        + "\n\nTasdiq: yopilgan 5m sham + 15m/1h/4h konteksti + "
-                          "kamida 4 ta dalil + OpenAI reviewer."
+                        + "\n\nTasdiq: kamida 1 ta aniq yo‘nalishli strategiya dalili + "
+                          "entry sham tasdig‘i + timeframe filtri + OpenAI reviewer."
                     )
                     try:
                         await bot.send_message(chat_id, alert[:4090])
@@ -181,13 +178,13 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     except Exception:
                         log.exception("Gold SMS notification failed")
 
-                    last_alert[key] = (direction, candle_stamp)
+                    last_alert[key] = alert_key
                 except Exception:
                     log.exception("Gold scheduled scan failed")
         except Exception:
             log.exception("Gold auto-monitor loop failed")
 
-        await asyncio.sleep(30)
+        await asyncio.sleep(60)
 
 
 async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
