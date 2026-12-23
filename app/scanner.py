@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
-from app.ai_reviewer import AIReviewError, OpenAITradeReviewer
+from app.ai_reviewer import AIReviewError, NvidiaTradeReviewer, OpenAITradeReviewer
 from app.config import settings
 from app.market_data import TwelveDataClient, MarketDataError
 from app.strategy_analysis import analyze_previous_24h
@@ -24,6 +24,10 @@ class Scanner:
         self.ai_reviewer = (
             OpenAITradeReviewer(settings.openai_api_key, settings.openai_model, settings.openai_reasoning_effort)
             if settings.openai_api_key else None
+        )
+        self.nvidia_reviewer = (
+            NvidiaTradeReviewer(settings.nvidia_api_key, settings.nvidia_model)
+            if settings.nvidia_api_key else None
         )
         self.ai_review_cache: dict[tuple[str, str, str], dict] = {}
         self.last_scan_candle: str | None = None
@@ -265,17 +269,33 @@ class Scanner:
                     }
                     try:
                         ai_review = await self.ai_reviewer.review(evidence_payload)
-                        self.ai_review_cache[cache_key] = ai_review
-                        if len(self.ai_review_cache) > 100:
-                            self.ai_review_cache.pop(next(iter(self.ai_review_cache)))
-                    except AIReviewError as exc:
-                        ai_review = {"approved": False, "quality": "weak", "rationale": str(exc), "conflicts": []}
-                        self.ai_review_cache[cache_key] = ai_review
+                        ai_review["provider"] = "OpenAI"
+                    except AIReviewError:
+                        # OpenAI outages, rate limits and quota errors trigger NVIDIA NIM fallback.
+                        if self.nvidia_reviewer:
+                            try:
+                                ai_review = await self.nvidia_reviewer.review(evidence_payload)
+                                ai_review["provider"] = "NVIDIA"
+                            except AIReviewError:
+                                ai_review = {
+                                    "approved": False, "quality": "weak",
+                                    "rationale": "OpenAI va NVIDIA AI tekshiruvi vaqtincha ishlamadi; xavfsizlik uchun signal yuborilmadi.",
+                                    "conflicts": [], "provider": "AI unavailable",
+                                }
+                        else:
+                            ai_review = {
+                                "approved": False, "quality": "weak",
+                                "rationale": "OpenAI ishlamadi va NVIDIA_API_KEY sozlanmagan; xavfsizlik uchun signal yuborilmadi.",
+                                "conflicts": [], "provider": "AI unavailable",
+                            }
+                    self.ai_review_cache[cache_key] = ai_review
+                    if len(self.ai_review_cache) > 100:
+                        self.ai_review_cache.pop(next(iter(self.ai_review_cache)))
                 if not ai_review.get("approved") or ai_review.get("quality") != "strong":
                     direction = "WAIT"
-                    reason += " OpenAI mustaqil tahlili signalni tasdiqlamadi: " + ai_review.get("rationale", "dalil yetarli emas")
+                    reason += f" {ai_review.get('provider', 'AI')} mustaqil tekshiruvi signalni tasdiqlamadi: " + ai_review.get("rationale", "dalil yetarli emas")
                 else:
-                    reason += f" OpenAI mustaqil reviewer tasdiqladi ({ai_review.get('quality', 'strong')}): {ai_review.get('rationale', '')}"
+                    reason += f" {ai_review.get('provider', 'AI')} mustaqil reviewer tasdiqladi ({ai_review.get('quality', 'strong')}): {ai_review.get('rationale', '')}"
 
         # Do not alert on extreme volatility even if directional checks agree.
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
