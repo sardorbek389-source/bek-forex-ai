@@ -23,11 +23,14 @@ class Scanner:
         self.last_chart: bytes | None = None
         self.ai_reviewer = (
             OpenAITradeReviewer(settings.openai_api_key, settings.openai_model, settings.openai_reasoning_effort)
-            if settings.openai_api_key else None
-        )
-        self.nvidia_reviewer = (
+            if settings.openai_api_key else
             NvidiaTradeReviewer(settings.nvidia_api_key, settings.nvidia_model)
             if settings.nvidia_api_key else None
+        )
+        self.primary_reviewer_name = "OpenAI" if settings.openai_api_key else "NVIDIA"
+        self.nvidia_reviewer = (
+            NvidiaTradeReviewer(settings.nvidia_api_key, settings.nvidia_model)
+            if settings.openai_api_key and settings.nvidia_api_key else None
         )
         self.ai_review_cache: dict[tuple[str, str, str], dict] = {}
         self.last_scan_candle: str | None = None
@@ -269,7 +272,7 @@ class Scanner:
                     }
                     try:
                         ai_review = await self.ai_reviewer.review(evidence_payload)
-                        ai_review["provider"] = "OpenAI"
+                        ai_review["provider"] = self.primary_reviewer_name
                     except AIReviewError:
                         # OpenAI outages, rate limits and quota errors trigger NVIDIA NIM fallback.
                         if self.nvidia_reviewer:
