@@ -233,12 +233,12 @@ class Scanner:
         htf_sell_ok = higher_1h == "SELL" and higher_4h == "SELL"
         mid_buy_ok = mid_15m != "SELL"
         mid_sell_ok = mid_15m != "BUY"
-        # Require broad independent confluence; a single indicator cannot trigger a trade.
+        # Require at least two independent strategy-family reasons; correlated indicators inside one family count once.
         # Both higher timeframes must agree before entry checks are considered.
         # Independent strategy families are counted separately from timeframe context.
         # 1h/4h agreement confirms direction; it is not an extra strategy vote.
-        buy_ready = buy_votes >= 3 and htf_buy_ok
-        sell_ready = sell_votes >= 3 and htf_sell_ok
+        buy_ready = buy_votes >= 2 and htf_buy_ok
+        sell_ready = sell_votes >= 2 and htf_sell_ok
         candidate = "BUY" if buy_ready and not sell_ready else "SELL" if sell_ready and not buy_ready else "WAIT"
         aligned_reasons = buy_reasons if candidate == "BUY" else sell_reasons if candidate == "SELL" else []
         opposing_reasons = sell_reasons if candidate == "BUY" else buy_reasons if candidate == "SELL" else []
@@ -320,7 +320,7 @@ class Scanner:
                 reason = f"BUY tomonda {buy_votes} ta mustaqil strategiya oilasi bor, lekin entry tasdig‘i yetishmadi: {buy_blockers}."
             else:
                 direction = "BUY"
-                reason = f"{buy_votes} ta mustaqil BUY strategiya oilasi, 1h/4h yo‘nalishi va {horizon} entry tasdig‘i mos."
+                reason = f"2+ mustaqil BUY strategiya oilasi ({buy_votes} ta), 1h/4h yo‘nalishi va {horizon} entry tasdig‘i mos."
         elif candidate == "SELL":
             if not mid_sell_ok:
                 reason = "SELL uchun 15m qarama-qarshi BUY ko‘rsatmoqda; kirish bloklandi."
@@ -328,7 +328,7 @@ class Scanner:
                 reason = f"SELL tomonda {sell_votes} ta mustaqil strategiya oilasi bor, lekin entry tasdig‘i yetishmadi: {sell_blockers}."
             else:
                 direction = "SELL"
-                reason = f"{sell_votes} ta mustaqil SELL strategiya oilasi, 1h/4h yo‘nalishi va {horizon} entry tasdig‘i mos."
+                reason = f"2+ mustaqil SELL strategiya oilasi ({sell_votes} ta), 1h/4h yo‘nalishi va {horizon} entry tasdig‘i mos."
         else:
             family_details = "; ".join(strategy.get("strategy_reasons", [])[:5]) or "yo‘nalishli strategiya dalili yo‘q"
             reason = (
