@@ -1,4 +1,6 @@
 from io import BytesIO
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import matplotlib
 matplotlib.use("Agg")
@@ -8,6 +10,7 @@ import pandas as pd
 from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
 from app.advanced_strategies import evaluate_strategy_families
 from app.ai_reviewer import OpenAITradeReviewer, AIReviewError
+from app.economic_calendar import CalendarDataError
 from app.market_data import TwelveDataClient, MarketDataError
 from app.strategy_analysis import analyze_previous_24h
 from app.storage import SignalStore
@@ -17,9 +20,11 @@ class Scanner:
     TIMEFRAMES = ["5min", "15min", "1h", "4h"]
     HORIZON_INTERVALS = {"5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
 
-    def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int, reviewer: OpenAITradeReviewer | None = None):
+    def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int, reviewer: OpenAITradeReviewer | None = None, calendar=None, settings=None):
         self.market, self.store, self.threshold = market, store, threshold
         self.reviewer = reviewer
+        self.calendar = calendar
+        self.settings = settings
         self.timeframes = self.TIMEFRAMES
         self.last_chart: bytes | None = None
         # No external AI reviewer: signals are decided by the deterministic,
@@ -115,6 +120,37 @@ class Scanner:
             if len(selected_df) < 205:
                 raise MarketDataError(f"{horizon}: tahlil uchun shamlar yetarli emas ({len(selected_df)}).")
         selected = analyze_timeframe(selected_df)
+
+        # Live bid/ask is mandatory for executable entry pricing and spread control.
+        quote = await self.market.quote(symbol)
+        quote_time = pd.to_datetime(quote.get("timestamp_utc"), utc=True, errors="coerce")
+        now_utc = pd.Timestamp.now(tz="UTC")
+        if pd.isna(quote_time):
+            raise MarketDataError("Live quote timestamp yo‘q; signal bloklandi.")
+        quote_age = (now_utc - quote_time).total_seconds()
+        max_quote_age = getattr(self.settings, "max_quote_age_seconds", 30)
+        if quote_age < -5 or quote_age > max_quote_age:
+            raise MarketDataError(f"Live bid/ask eskirgan ({quote_age:.1f} soniya); yangi broker quote kutilmoqda.")
+        bid, ask = float(quote["bid"]), float(quote["ask"])
+        spread = float(quote.get("spread", ask - bid))
+        max_spread = getattr(self.settings, "max_gold_spread", 0.60)
+        if spread <= 0 or spread > max_spread:
+            raise MarketDataError(f"Gold spread {spread:.2f} USD; ruxsat etilgan maksimum {max_spread:.2f}. Signal bloklandi.")
+
+        calendar_state = {"blocked": False, "events": [], "checked_at": now_utc}
+        require_calendar = getattr(self.settings, "require_economic_calendar", True)
+        if self.calendar is not None:
+            try:
+                calendar_state = await self.calendar.blackout(
+                    now=now_utc.to_pydatetime(),
+                    before_minutes=getattr(self.settings, "calendar_blackout_before_minutes", 30),
+                    after_minutes=getattr(self.settings, "calendar_blackout_after_minutes", 20),
+                )
+            except CalendarDataError as exc:
+                if require_calendar:
+                    calendar_state = {"blocked": True, "events": [], "error": str(exc), "checked_at": now_utc}
+        elif require_calendar:
+            calendar_state = {"blocked": True, "events": [], "error": "Economic calendar ulanmagan.", "checked_at": now_utc}
         self.last_scan_candle = str(pd.to_datetime(frames["5min"].datetime.iloc[-1], utc=True))
         self.last_signal_reasons = []
         combined = combine_timeframes(results, self.threshold)
