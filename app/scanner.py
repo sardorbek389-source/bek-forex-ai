@@ -102,7 +102,7 @@ class Scanner:
             if len(selected_df) < 205:
                 raise MarketDataError(f"{horizon}: tahlil uchun shamlar yetarli emas ({len(selected_df)}).")
         selected = analyze_timeframe(selected_df)
-        self.last_scan_candle = str(pd.to_datetime(selected_df.datetime.iloc[-1], utc=True))
+        self.last_scan_candle = str(pd.to_datetime(frames["5min"].datetime.iloc[-1], utc=True))
         self.last_signal_reasons = []
         combined = combine_timeframes(results, self.threshold)
 
@@ -264,6 +264,14 @@ class Scanner:
         if direction in ("BUY", "SELL") and risk_label == "HIGH":
             direction = "WAIT"
             reason += " Risk filtri: ATR/price yuqori, shuning uchun signal bloklandi."
+
+        # Two consecutive, distinct closed 5m candles must independently retain
+        # the same AI-approved direction. Repeated cached scans never add a vote.
+        confirm_stamp = str(pd.to_datetime(history_24h.datetime.iloc[-1], utc=True))
+        confirmation_count = self.store.confirm_candidate(symbol, direction, confirm_stamp)
+        if direction in ("BUY", "SELL") and confirmation_count < 2:
+            direction = "WAIT"
+            reason += " Birinchi yopilgan sham tasdig‘i olindi; ikkinchi mustaqil 5m yopilish kutilmoqda."
 
         entry = sl = tp1 = tp2 = tp3 = None
         if direction in ("BUY", "SELL") and atr and atr > 0:
