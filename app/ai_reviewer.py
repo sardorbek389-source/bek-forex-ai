@@ -11,6 +11,17 @@ class AIReviewError(RuntimeError):
     pass
 
 
+def _json_safe_default(value):
+    """Convert pandas/numpy scalars in market evidence to JSON-safe values."""
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if hasattr(value, "item"):
+        return value.item()
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    return str(value)
+
+
 class OpenAITradeReviewer:
     URL = "https://api.openai.com/v1/responses"
 
@@ -50,7 +61,7 @@ class OpenAITradeReviewer:
             "reasoning": {"effort": self.reasoning_effort},
             "input": [
                 {"role": "developer", "content": instructions},
-                {"role": "user", "content": json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))},
+                {"role": "user", "content": json.dumps(evidence, ensure_ascii=False, separators=(",", ":"), default=_json_safe_default)},
             ],
             "text": {
                 "format": {
