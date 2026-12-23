@@ -159,13 +159,11 @@ class Scanner:
         opposing_reasons = sell_reasons if candidate == "BUY" else buy_reasons if candidate == "SELL" else []
         self.last_signal_reasons = aligned_reasons
         last_entry = selected_df.iloc[-1]
-        bullish_entry_candle = float(last_entry.close) > float(last_entry.open)
-        bearish_entry_candle = float(last_entry.close) < float(last_entry.open)
-        previous_entry_close = float(selected_df.iloc[-2].close)
-        # A strong directional close can confirm entry even when the candle body
-        # is small/green-red due to an opening gap. Never bypass EMA, score, ADX or RSI.
-        bullish_entry_confirmed = bullish_entry_candle or price > previous_entry_close
-        bearish_entry_confirmed = bearish_entry_candle or price < previous_entry_close
+        # The selected timeframe's full technical direction is the entry confirmation.
+        # Do not reject an otherwise aligned setup solely because the last candle body
+        # is green/doji while the 10m trend, score, EMA, ADX and RSI all confirm SELL.
+        bullish_entry_confirmed = selected["direction"] == "BUY"
+        bearish_entry_confirmed = selected["direction"] == "SELL"
         selected_buy_ok = (
             price > selected["ema20"] and selected["score"] >= 2
             and selected["adx"] >= 18 and selected["rsi"] < 72
