@@ -134,25 +134,28 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     now = asyncio.get_running_loop().time()
                     heartbeat_due = now - last_heartbeat.get(chat_id, 0.0) >= 600
 
-                    # Never spam WAIT messages: send only a new confirmed entry
-                    # immediately, or the scheduled 10-minute market-status update.
+                    # Full analysis runs every minute with cached market candles.
+                    # Send a new confirmed entry immediately, otherwise only the
+                    # compact ENTRY BOR/YO‘Q status at each 10-minute checkpoint.
                     if not is_new_signal and not heartbeat_due:
                         continue
 
                     if direction:
                         status_line = f"🟢 BOR — {direction}"
                         heading = (
-                            "🔔 YANGI TASDIQLANGAN SIGNAL"
+                            "🔔 YANGI TASDIQLANGAN ENTRY"
                             if is_new_signal else
-                            "⏱ 10 DAQIQALIK BOZOR YANGILANISHI"
+                            "⏱ 10 DAQIQALIK TEKSHIRUV"
                         )
+                        report = f"{status_line}\n\n{heading}\n\n{result}"
                     else:
                         status_line = "🔴 YO‘Q"
-                        heading = "⏱ 10 DAQIQALIK BOZOR YANGILANISHI"
-
-                    # Put the actionable status first so the user sees ENTRY BOR/YO‘Q
-                    # immediately, before the monitoring label and detailed analysis.
-                    report = f"{status_line}\n\n{heading}\n\n{result}"
+                        heading = "⏱ 10 DAQIQALIK TEKSHIRUV"
+                        reason_line = next(
+                            (line for line in result.splitlines() if line.startswith("Qisqa sabab:")),
+                            "Qisqa sabab: Entry shartlari to‘liq tasdiqlanmadi."
+                        )
+                        report = f"{status_line}\n\n{heading}\n{reason_line}"
                     try:
                         await bot.send_message(chat_id, report[:4090])
                         last_heartbeat[chat_id] = now
@@ -204,8 +207,8 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                             await bot.send_message(
                                 chat_id,
                                 "⚠️ TEKSHIRILMADI\\n\\n"
-                                "🥇 XAU/USD bozor ma’lumoti/API vaqtincha mavjud emas.\\n"
-                                "Bozor ma’lumoti/API vaqtincha mavjud emas; shuning uchun BUY/SELL entry bor yoki yo‘qligini hozir tasdiqlab bo‘lmaydi.\\n\\n"
+                                "🥇 XAU/USD bozor ma’lumoti/API vaqtincha mavjud emas.\n"
+                                "Bozor ma’lumoti/API vaqtincha mavjud emas; shuning uchun BUY/SELL entry bor yoki yo‘qligini hozir tasdiqlab bo‘lmaydi.\n\n"
                                 f"Sabab: {str(exc)[:700]}"
                             )
                             last_heartbeat[chat_id] = now
