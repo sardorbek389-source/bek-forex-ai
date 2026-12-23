@@ -100,9 +100,10 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-# Scan every minute; send Telegram messages only for newly confirmed trade directions.
-    # One notification per continuing direction; WAIT states stay silent.
+    # Scan XAU/USD every minute. Send a heartbeat to Telegram every 10 minutes,
+    # plus an immediate alert whenever a new confirmed BUY/SELL entry appears.
     last_alert: dict[tuple[str, str], str] = {}
+    last_heartbeat: dict[int, float] = {}
 
     while True:
         try:
@@ -115,6 +116,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                 try:
                     async with SCAN_LOCK:
                         result = await scanner.scan(symbol, horizon=horizon)
+
                     candle_stamp = getattr(scanner, "last_scan_candle", None)
                     if not candle_stamp:
                         continue
@@ -123,50 +125,70 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         "BUY" if "🟢 BUY —" in result else
                         "SELL" if "🔴 SELL —" in result else None
                     )
+                    is_new_signal = direction is not None and last_alert.get(key) != direction
+                    now = asyncio.get_running_loop().time()
+                    heartbeat_due = now - last_heartbeat.get(chat_id, 0.0) >= 600
 
-                    # WAIT/no-trade is internal monitoring state: never send
-                    # routine analysis or price updates to Telegram.
-                    if direction is None:
-                        continue
-                    if last_alert.get(key) == direction:
+                    # Never spam WAIT messages: send only a new confirmed entry
+                    # immediately, or the scheduled 10-minute market-status update.
+                    if not is_new_signal and not heartbeat_due:
                         continue
 
-                    report = "🔔 BEK GOLD AI — YANGI TASDIQLANGAN SIGNAL\n\n" + result
+                    if direction:
+                        heading = (
+                            "🔔 BEK GOLD AI — YANGI TASDIQLANGAN ENTRY"
+                            if is_new_signal else
+                            "⏱ BEK GOLD AI — 10 DAQIQALIK MONITORING"
+                        )
+                        status_line = f"🥇 XAU/USD: ENTRY BOR — {direction}"
+                    else:
+                        heading = "⏱ BEK GOLD AI — 10 DAQIQALIK MONITORING"
+                        status_line = "🥇 XAU/USD: ENTRY YO‘Q — hozircha tasdiqlangan kirish nuqtasi mavjud emas."
+
+                    report = f"{heading}\n\n{status_line}\n\n{result}"
                     try:
                         await bot.send_message(chat_id, report[:4090])
-                        log.info("Telegram Gold signal sent to chat %s (direction=%s, candle=%s)", chat_id, direction, candle_stamp)
-                        if scanner.last_chart:
+                        last_heartbeat[chat_id] = now
+                        log.info(
+                            "Telegram Gold update sent to chat %s (direction=%s, new_signal=%s, candle=%s)",
+                            chat_id, direction, is_new_signal, candle_stamp
+                        )
+                        if is_new_signal and scanner.last_chart:
                             from aiogram.types import BufferedInputFile
                             await bot.send_photo(
                                 chat_id,
                                 BufferedInputFile(scanner.last_chart, filename="XAU_USD_analysis.png"),
-                                caption="🥇 XAU/USD — tasdiqlangan signal xaritasi",
+                                caption="🥇 XAU/USD — tasdiqlangan entry xaritasi",
                             )
                     except Exception:
-                        log.exception("Could not send Gold signal to owner chat %s", chat_id)
+                        log.exception("Could not send Gold update to owner chat %s", chat_id)
                         continue
 
-                    try:
-                        sms_lines = [
-                            line for line in result.splitlines()
-                            if line.startswith(("🟢 BUY", "🔴 SELL", "SL:", "TP1:", "TP2:", "TP3:"))
-                        ]
-                        sms_text = "BEK GOLD AI | " + " | ".join(sms_lines)
-                        sent = await send_signal_sms(
-                            sms_text,
-                            recipients=settings.signal_sms_to,
-                            eskiz_email=settings.eskiz_email,
-                            eskiz_password=settings.eskiz_password,
-                            eskiz_from=settings.eskiz_from,
-                            twilio_account_sid=settings.twilio_account_sid,
-                            twilio_auth_token=settings.twilio_auth_token,
-                            twilio_from_number=settings.twilio_from_number,
-                        )
-                        if sent:
-                            log.info("Sent %s SMS alert(s) for Gold %s", sent, direction)
-                    except Exception:
-                        log.exception("Gold SMS notification failed")
-                    last_alert[key] = direction
+                    # SMS is reserved for a newly confirmed direction, not routine heartbeats.
+                    if is_new_signal and direction:
+                        try:
+                            sms_lines = [
+                                line for line in result.splitlines()
+                                if line.startswith(("🟢 BUY", "🔴 SELL", "Entry:", "SL:", "TP1:", "TP2:", "TP3:"))
+                            ]
+                            sms_text = "BEK GOLD AI | " + " | ".join(sms_lines)
+                            sent = await send_signal_sms(
+                                sms_text,
+                                recipients=settings.signal_sms_to,
+                                eskiz_email=settings.eskiz_email,
+                                eskiz_password=settings.eskiz_password,
+                                eskiz_from=settings.eskiz_from,
+                                twilio_account_sid=settings.twilio_account_sid,
+                                twilio_auth_token=settings.twilio_auth_token,
+                                twilio_from_number=settings.twilio_from_number,
+                            )
+                            if sent:
+                                log.info("Sent %s SMS alert(s) for Gold %s", sent, direction)
+                        except Exception:
+                            log.exception("Gold SMS notification failed")
+
+                    if is_new_signal and direction:
+                        last_alert[key] = direction
                 except Exception:
                     log.exception("Gold scheduled scan failed")
         except Exception:
