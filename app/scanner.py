@@ -494,10 +494,28 @@ class Scanner:
             f"• {name}: {'BUY' if vote > 0 else 'SELL' if vote < 0 else 'NEUTRAL'}"
             for name, vote in strategy["strategy_votes"].items()
         )
+        fib = market_levels = advanced["levels"]
+        rows.append("Fibonacci retracement — 1m swing:")
+        rows.append("BUY impulse: " + " | ".join(f"{k}: {v:.2f}" for k, v in fib["fib_up"].items()))
+        rows.append("SELL impulse: " + " | ".join(f"{k}: {v:.2f}" for k, v in fib["fib_down"].items()))
+        rows.append("Extensions BUY: " + " | ".join(f"{k}: {v:.2f}" for k, v in fib["fib_extensions_up"].items()))
+        rows.append("Extensions SELL: " + " | ".join(f"{k}: {v:.2f}" for k, v in fib["fib_extensions_down"].items()))
+        for label, zone in (("Bullish OB", fib["bullish_order_block"]), ("Bearish OB", fib["bearish_order_block"]),
+                            ("Bullish FVG", fib["bullish_fvg"]), ("Bearish FVG", fib["bearish_fvg"])):
+            rows.append(f"{label}: {zone['low']:.2f}–{zone['high']:.2f}" if zone else f"{label}: topilmadi")
+        rows.append("Eslatma: OB/FVG OHLC asosidagi texnik zonalar; haqiqiy order-book emas.")
         message = "\n".join(rows)
+        market_levels = advanced["levels"]
         chart_levels = {
             "support": strategy["support"], "resistance": strategy["resistance"],
-            "fib_382": strategy["fib_382"], "fib_618": strategy["fib_618"],
+            **{f"fib_up_{k}": v for k, v in market_levels["fib_up"].items()},
+            **{f"fib_down_{k}": v for k, v in market_levels["fib_down"].items()},
+            **{f"fib_ext_up_{k}": v for k, v in market_levels["fib_extensions_up"].items()},
+            **{f"fib_ext_down_{k}": v for k, v in market_levels["fib_extensions_down"].items()},
+            "bullish_order_block": market_levels["bullish_order_block"],
+            "bearish_order_block": market_levels["bearish_order_block"],
+            "bullish_fvg": market_levels["bullish_fvg"],
+            "bearish_fvg": market_levels["bearish_fvg"],
         }
         self.last_chart = self._make_chart(
             history_24h, symbol, chart_levels, entry, sl, tp1, buy_trigger, sell_trigger, "24h strategy"
@@ -518,10 +536,13 @@ class Scanner:
         ax.plot(range(len(view)), ema50, label="EMA50", linewidth=1)
         ax.axhline(levels["support"], linestyle="--", label="Support")
         ax.axhline(levels["resistance"], linestyle="--", label="Resistance")
-        if "fib_382" in levels:
-            ax.axhline(levels["fib_382"], linestyle=":", label="Fib 38.2%")
-        if "fib_618" in levels:
-            ax.axhline(levels["fib_618"], linestyle=":", label="Fib 61.8%")
+        for key, value in levels.items():
+            if key.startswith("fib_"):
+                ax.axhline(value, linestyle=":", linewidth=.8, label=key.replace("_", " ").upper())
+        for key in ("bullish_order_block", "bearish_order_block", "bullish_fvg", "bearish_fvg"):
+            zone = levels.get(key)
+            if zone:
+                ax.axhspan(zone["low"], zone["high"], alpha=.12, label=key.replace("_", " ").upper())
         for value, label in ((buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
                              (entry, "ENTRY"), (sl, "SL"), (tp, "TP")):
             if value is not None:
