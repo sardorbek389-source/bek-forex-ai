@@ -23,6 +23,9 @@ class SignalStore:
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1),
                 chat_id INTEGER NOT NULL,
                 created_at TEXT NOT NULL)""")
+            con.execute("""CREATE TABLE IF NOT EXISTS signal_confirmation (
+                symbol TEXT PRIMARY KEY, direction TEXT NOT NULL,
+                last_candle TEXT NOT NULL, consecutive_count INTEGER NOT NULL)""")
             # Preserve older XAU/USD auto-scan subscriptions during migration.
             con.execute("""INSERT OR IGNORE INTO signal_subscriptions(chat_id,symbol,horizon,created_at)
                 SELECT chat_id,'XAU/USD','15m',created_at FROM subscribers""")
@@ -77,3 +80,30 @@ class SignalStore:
 
     def subscribers(self):
         return sorted({row[0] for row in self.subscriptions()})
+
+    def confirm_candidate(self, symbol: str, direction: str | None, candle_stamp: str) -> int:
+        """Count a direction only once per distinct closed 5m candle; reset on conflict/WAIT."""
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT direction,last_candle,consecutive_count FROM signal_confirmation WHERE symbol=?",
+                (symbol,),
+            ).fetchone()
+            if direction not in ("BUY", "SELL"):
+                con.execute("DELETE FROM signal_confirmation WHERE symbol=?", (symbol,))
+                return 0
+            if row is None:
+                count = 1
+                con.execute(
+                    "INSERT INTO signal_confirmation(symbol,direction,last_candle,consecutive_count) VALUES(?,?,?,?)",
+                    (symbol, direction, candle_stamp, count),
+                )
+                return count
+            old_direction, old_candle, old_count = row
+            if old_candle == candle_stamp:
+                return int(old_count) if old_direction == direction else 0
+            count = int(old_count) + 1 if old_direction == direction else 1
+            con.execute(
+                "UPDATE signal_confirmation SET direction=?,last_candle=?,consecutive_count=? WHERE symbol=?",
+                (direction, candle_stamp, count, symbol),
+            )
+            return count
