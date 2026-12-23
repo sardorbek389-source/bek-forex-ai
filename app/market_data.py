@@ -21,6 +21,45 @@ class TwelveDataClient:
         self._cache: dict[tuple[str, str], tuple[float, pd.DataFrame]] = {}
         self._rate_limited_until = 0.0
 
+    @staticmethod
+    def _normalise_quote(payload: dict, fetched_at=None) -> dict:
+        """Normalise a broker quote or an indicative last-traded price."""
+        from datetime import datetime, timezone
+        try:
+            bid, ask = float(payload["bid"]), float(payload["ask"])
+            stamp = payload.get("last_quote_at") or payload.get("timestamp")
+            if stamp is None:
+                raise ValueError("quote timestamp missing")
+            stamp = int(stamp)
+            if bid <= 0 or ask <= 0 or ask < bid:
+                raise ValueError("invalid bid/ask")
+            return {
+                "bid": bid, "ask": ask, "spread": ask - bid,
+                "timestamp_utc": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
+                "source": "Twelve Data quote", "indicative": False,
+            }
+        except (KeyError, TypeError, ValueError, OverflowError):
+            pass
+
+        # Twelve Data's quote endpoint often omits bid/ask for spot metals.
+        # Use its live /price endpoint so technical analysis can still complete.
+        # This is a last-traded/reference price, NOT an executable broker quote.
+        try:
+            price = float(payload.get("price") or payload.get("close"))
+        except (TypeError, ValueError):
+            price = 0.0
+        if price <= 0:
+            raise MarketDataError(
+                "Twelve Data bid/ask bermadi va quote javobida yaroqli price/close ham yo‘q."
+            )
+        stamp_dt = fetched_at or datetime.now(timezone.utc)
+        return {
+            "bid": price, "ask": price, "spread": 0.0,
+            "timestamp_utc": stamp_dt.astimezone(timezone.utc).isoformat(),
+            "source": "Twelve Data indicative last price",
+            "indicative": True,
+        }
+
     async def quote(self, symbol: str) -> dict:
         if not self.api_key:
             raise MarketDataError("TWELVEDATA_API_KEY sozlanmagan.")
@@ -30,21 +69,27 @@ class TwelveDataClient:
                 response = await client.get("https://api.twelvedata.com/quote", params=params)
                 response.raise_for_status()
                 payload = response.json()
+                if payload.get("status") == "error":
+                    raise MarketDataError(str(payload.get("message") or "Twelve Data quote topilmadi."))
+
+                # Prefer genuine bid/ask when the provider supplies them.
+                try:
+                    return self._normalise_quote(payload)
+                except MarketDataError:
+                    pass
+
+                price_response = await client.get(
+                    "https://api.twelvedata.com/price", params=params
+                )
+                price_response.raise_for_status()
+                price_payload = price_response.json()
+                if price_payload.get("status") == "error":
+                    raise MarketDataError(str(price_payload.get("message") or "Twelve Data live price topilmadi."))
+                return self._normalise_quote(price_payload)
+        except MarketDataError:
+            raise
         except (httpx.HTTPError, ValueError) as exc:
-            raise MarketDataError(f"Twelve Data quote xatosi: {exc}") from exc
-        if payload.get("status") == "error":
-            raise MarketDataError(str(payload.get("message") or "Twelve Data quote topilmadi."))
-        try:
-            bid, ask = float(payload["bid"]), float(payload["ask"])
-            stamp = int(payload.get("last_quote_at") or payload["timestamp"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise MarketDataError("Twelve Data bid/ask yoki quote timestamp bermadi; aniq entry uchun broker quote kerak.") from exc
-        if bid <= 0 or ask <= 0 or ask < bid:
-            raise MarketDataError("Twelve Data bid/ask qiymatlari noto‘g‘ri.")
-        from datetime import datetime, timezone
-        return {"bid": bid, "ask": ask, "spread": ask-bid,
-                "timestamp_utc": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
-                "source": "Twelve Data"}
+            raise MarketDataError(f"Twelve Data quote/price xatosi: {exc}") from exc
 
     async def candles(self, symbol: str, interval: str, outputsize: int = 250) -> pd.DataFrame:
         if not self.api_key:
