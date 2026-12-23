@@ -484,6 +484,11 @@ class Scanner:
                 rows.append("AI e’tirozlari:")
                 rows.extend(f"• {item}" for item in ai_review["conflicts"][:3])
             rows.append(f"\n⏱ Entry timeframe: {horizon} | Kontekst: oldingi 24 soat")
+        rows.append("\n1m strategiya oilalari — to‘liq tekshiruv:")
+        rows.extend(
+            f"• {name}: {'BUY' if vote > 0 else 'SELL' if vote < 0 else 'NEUTRAL'}"
+            for name, vote in strategy["strategy_votes"].items()
+        )
         message = "\n".join(rows)
         chart_levels = {
             "support": strategy["support"], "resistance": strategy["resistance"],
