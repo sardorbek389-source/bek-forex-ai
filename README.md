@@ -9,8 +9,8 @@ Private-use, single-operator Gold research bot. It analyzes closed market candle
 3. Evaluate closed candles across 5m/15m/1h/4h and the selected entry timeframe. The strategy laboratory groups trend, momentum, price action, SMC/ICT proxies, BOS/liquidity sweeps, FVG/displacement, chart patterns, Wyckoff spring/upthrust, Fibonacci, volatility, mean reversion, regression, Donchian, Ichimoku, Stochastic, CCI, volume-weighted and session-range methods. Each family emits at most one directional vote; overlapping methods are consolidated to avoid double-counting.
 4. Require at least four independent reasons in one direction, higher-timeframe context, no 15m opposition, and a confirmed closed 5-minute entry candle.
 5. Send qualified entry evidence to the configured OpenAI Responses API model with high reasoning effort. The reviewer can veto but cannot create a trade, alter prices, or bypass deterministic filters. Only a `strong` approval is accepted. Missing API key, API failure or unclear response fails closed to WAIT.
-6. Alerts require the same BUY/SELL across two different closed 5-minute candles. Repeated scans of the same cached candle do not count. The loop checks every 60 seconds; market-data cache limits control provider usage. WAIT/errors are logged silently.
-7. Telegram receives the full analysis, the four or five strongest aligned strategy reasons and chart. SMS is sent only for a newly confirmed signal, to no more than two configured phone numbers.
+6. Alerts require the same BUY/SELL across two different closed 5-minute candles. Repeated scans of the same cached candle do not count. The scheduled scanner runs every 5 minutes, aligned with distinct closed 5-minute confirmation candles; market-data cache limits control provider usage. WAIT/errors are logged silently.
+7. Telegram receives the full analysis, the strongest aligned strategy reasons, unavailable-feed notices and chart. SMS is sent only for a newly confirmed signal, to no more than two configured phone numbers.
 
 Data limitations are explicit: true footprint/order-book/CVD, COMEX open interest, economic news/calendar, DXY and Treasury real-yield confirmation are not inferred from spot OHLC candles. They remain unavailable until their dedicated data feeds are configured. The confluence score is agreement between technical families/timeframes, not a probability of winning. Every family must be validated with out-of-sample backtests and paper trading; no model or indicator guarantees profitable trades.
 
@@ -66,14 +66,9 @@ Deploy as a Web Service using `render.yaml`. Add all required secrets in the Ren
 
 ## Telegram controls
 
-- `/start` — show market menu
-- `/signal` — start a Gold scan
-- Choose a market and then 5m/10m/30m for manual analysis.
-- `TANLANGAN BOZORNI KUZATISH` — subscribe the selected market/timeframe to confirmed alerts.
-- `AUTO SIGNAL ON` — quick XAU/USD 15m subscription.
-- `AUTO SIGNAL OFF` — remove this chat's subscriptions.
-- `SIGNAL TARIXI` — recent scan history.
-- `BOT HOLATI` — active subscriptions and latest scan.
+- `/start` — bind the private operator, enable XAU/USD monitoring and run the first analysis.
+- `/signal` — run a fresh manual Gold analysis.
+- `/stop` — stop automatic monitoring for the operator.
 
 ## Telegram Mini App + MetaTrader 5
 
