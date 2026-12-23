@@ -289,14 +289,14 @@ class Scanner:
         buy_blockers = []
         if price <= selected["ema20"]: buy_blockers.append("narx EMA20 ustiga chiqmagan")
         if selected["score"] < 2: buy_blockers.append(f"score {selected['score']} < +2")
-        if selected["adx"] < 18: buy_blockers.append(f"ADX {selected['adx']:.1f} < 18")
-        if selected["rsi"] >= 72: buy_blockers.append(f"RSI {selected['rsi']:.1f} haddan tashqari yuqori")
+        if selected["adx"] < 15: buy_blockers.append(f"ADX {selected['adx']:.1f} < 15")
+        if selected["rsi"] >= 75: buy_blockers.append(f"RSI {selected['rsi']:.1f} haddan tashqari yuqori")
         if not bullish_entry_confirmed: buy_blockers.append("oxirgi yopilgan 1m sham bullish emas")
         sell_blockers = []
         if price >= selected["ema20"]: sell_blockers.append("narx EMA20 ostiga tushmagan")
         if selected["score"] > -2: sell_blockers.append(f"score {selected['score']} > -2")
-        if selected["adx"] < 18: sell_blockers.append(f"ADX {selected['adx']:.1f} < 18")
-        if selected["rsi"] <= 28: sell_blockers.append(f"RSI {selected['rsi']:.1f} oversold chegarasida")
+        if selected["adx"] < 15: sell_blockers.append(f"ADX {selected['adx']:.1f} < 15")
+        if selected["rsi"] <= 25: sell_blockers.append(f"RSI {selected['rsi']:.1f} oversold chegarasida")
         if not bearish_entry_confirmed: sell_blockers.append("oxirgi yopilgan 1m sham bearish emas")
 
         direction, reason = "WAIT", ""
@@ -309,7 +309,7 @@ class Scanner:
                 reason = f"BUY tomonda {buy_votes} ta mustaqil strategiya oilasi bor, lekin entry tasdig‘i yetishmadi: {buy_blockers}."
             else:
                 direction = "BUY"
-                reason = f"2+ mustaqil BUY strategiya oilasi ({buy_votes} ta), 1h/4h yo‘nalishi va {horizon} entry tasdig‘i mos."
+                reason = f"{buy_votes} ta mustaqil BUY strategiyasi 1m da mos; yopilgan sham va 15m xavfsizlik tasdig‘i bor."
         elif candidate == "SELL":
             if htf_sell_conflict:
                 reason = "1h va 4h ikkalasi ham BUY; SELL xavfsizlik filtri bilan bloklandi."
@@ -319,7 +319,7 @@ class Scanner:
                 reason = f"SELL tomonda {sell_votes} ta mustaqil strategiya oilasi bor, lekin entry tasdig‘i yetishmadi: {sell_blockers}."
             else:
                 direction = "SELL"
-                reason = f"2+ mustaqil SELL strategiya oilasi ({sell_votes} ta), 1h/4h yo‘nalishi va {horizon} entry tasdig‘i mos."
+                reason = f"{sell_votes} ta mustaqil SELL strategiyasi 1m da mos; yopilgan sham va 15m xavfsizlik tasdig‘i bor."
         else:
             family_details = "; ".join(strategy.get("strategy_reasons", [])[:5]) or "yo‘nalishli strategiya dalili yo‘q"
             reason = (
