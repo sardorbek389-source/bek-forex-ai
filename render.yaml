@@ -32,6 +32,18 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      - key: FMP_API_KEY
+        sync: false
+      - key: REQUIRE_ECONOMIC_CALENDAR
+        value: "true"
+      - key: CALENDAR_BLACKOUT_BEFORE_MINUTES
+        value: "30"
+      - key: CALENDAR_BLACKOUT_AFTER_MINUTES
+        value: "20"
+      - key: MAX_QUOTE_AGE_SECONDS
+        value: "90"
+      - key: MAX_GOLD_SPREAD
+        value: "0.60"
       - key: OPENAI_MODEL
         value: gpt-6.3-astra
       - key: OPENAI_REASONING_EFFORT
