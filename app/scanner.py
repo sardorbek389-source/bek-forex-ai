@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from app.analysis_engine import analyze_timeframe, combine_timeframes, support_resistance
+from app.advanced_strategies import evaluate_strategy_families
 from app.market_data import TwelveDataClient, MarketDataError
 from app.strategy_analysis import analyze_previous_24h
 from app.storage import SignalStore
@@ -106,6 +107,29 @@ class Scanner:
         # Deep context: evaluate the preceding 24 hours of closed 5-minute candles.
         history_24h = frames["5min"]
         strategy = analyze_previous_24h(history_24h)
+        advanced = evaluate_strategy_families(history_24h)
+        # Advanced strategy families replace overlapping legacy votes so that
+        # correlated variants are not counted twice. New families are added once.
+        vote_aliases = {
+            "trend": "trend", "momentum": "momentum", "price_action": "candles",
+            "smc_ict": "liquidity", "chart_patterns": "chart_patterns_mw",
+            "dmi_adx": "dmi_adx", "volatility_breakout": "bollinger_reversal",
+            "fibonacci": "fibonacci_reaction", "stochastic": "stochastic_cross",
+            "donchian_breakout": "break_of_structure",
+        }
+        merged_votes = dict(strategy.get("strategy_votes", {}))
+        for family, vote in advanced["votes"].items():
+            merged_votes[vote_aliases.get(family, family)] = vote
+        strategy["strategy_votes"] = merged_votes
+        strategy["strategy_reasons"] = [
+            f"{name}: {'BUY' if vote > 0 else 'SELL'}"
+            for name, vote in merged_votes.items() if vote
+        ]
+        strategy["buy_votes"] = sum(v > 0 for v in merged_votes.values())
+        strategy["sell_votes"] = sum(v < 0 for v in merged_votes.values())
+        strategy["evidence"] = (
+            strategy.get("evidence", []) + advanced.get("diagnostics", [])
+        )
 
         # A signal is based on the full 24h strategy context, then confirmed by
         # higher-timeframe direction and the selected entry timeframe. Avoid the
