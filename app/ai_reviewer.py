@@ -39,7 +39,7 @@ class OpenAITradeReviewer:
             "momentum, liquidity behaviour and risk are coherent and there is no material contradiction. "
             "Require at least one clear directional 24h strategy-family reason and one supporting 1h/4h "
             "timeframe confirmation; do not count correlated indicators such as MACD and RSI as separate "
-            "families. Confirm the closed 5-minute entry candle and "
+            "families. Confirm the closed entry-timeframe candle supplied in the evidence and "
             "the 1h/4h/15m context. If any key evidence is missing, stale, conflicting, overextended "
             "or unclear, set approved=false. "
             "Do not relax the criteria to produce more signals. Explain the decisive evidence briefly. "
