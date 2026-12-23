@@ -21,6 +21,31 @@ class TwelveDataClient:
         self._cache: dict[tuple[str, str], tuple[float, pd.DataFrame]] = {}
         self._rate_limited_until = 0.0
 
+    async def quote(self, symbol: str) -> dict:
+        if not self.api_key:
+            raise MarketDataError("TWELVEDATA_API_KEY sozlanmagan.")
+        params = {"symbol": symbol, "apikey": self.api_key, "format": "JSON"}
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                response = await client.get("https://api.twelvedata.com/quote", params=params)
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise MarketDataError(f"Twelve Data quote xatosi: {exc}") from exc
+        if payload.get("status") == "error":
+            raise MarketDataError(str(payload.get("message") or "Twelve Data quote topilmadi."))
+        try:
+            bid, ask = float(payload["bid"]), float(payload["ask"])
+            stamp = int(payload.get("last_quote_at") or payload["timestamp"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise MarketDataError("Twelve Data bid/ask yoki quote timestamp bermadi; aniq entry uchun broker quote kerak.") from exc
+        if bid <= 0 or ask <= 0 or ask < bid:
+            raise MarketDataError("Twelve Data bid/ask qiymatlari noto‘g‘ri.")
+        from datetime import datetime, timezone
+        return {"bid": bid, "ask": ask, "spread": ask-bid,
+                "timestamp_utc": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
+                "source": "Twelve Data"}
+
     async def candles(self, symbol: str, interval: str, outputsize: int = 250) -> pd.DataFrame:
         if not self.api_key:
             raise MarketDataError("TWELVEDATA_API_KEY sozlanmagan.")
@@ -140,10 +165,12 @@ class HybridMarketDataClient:
             frame[col] = pd.to_numeric(frame[col], errors="coerce")
         return frame.dropna(subset=["datetime", "open", "high", "low", "close"]).sort_values("datetime").reset_index(drop=True)
 
-    async def quote(self, symbol: str) -> dict | None:
-        if not self.mt5_enabled:
-            return None
-        return await self._bridge_get("/api/quote", {"symbol": symbol})
+    async def quote(self, symbol: str) -> dict:
+        if self.mt5_enabled:
+            quote = await self._bridge_get("/api/quote", {"symbol": symbol})
+            quote["source"] = "MT5 broker"
+            return quote
+        return await self.fallback.quote(symbol)
 
     async def health(self) -> dict:
         if not self.mt5_enabled:
