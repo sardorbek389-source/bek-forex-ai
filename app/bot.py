@@ -52,7 +52,10 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             return
         chat_id = message.chat.id
         if not store.claim_owner(chat_id):
-            await message.answer("Bu bot shaxsiy foydalanish uchun band qilingan.")
+            await message.answer(
+                "Botda faqat 2 ta Telegram akkauntga ruxsat berilgan. "
+                "Hozircha ikkala joy ham band."
+            )
             return
         store.subscribe(chat_id, GOLD, HORIZON)
         await _run_scan_for_message(
@@ -102,7 +105,8 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
     # Scan XAU/USD every minute. Send a heartbeat to Telegram every 10 minutes,
     # plus an immediate alert whenever a new confirmed BUY/SELL entry appears.
-    last_alert: dict[tuple[str, str], str] = {}
+    # Keep alert deduplication independent for each authorized Telegram account.
+    last_alert: dict[tuple[int, str, str], str] = {}
     last_heartbeat: dict[int, float] = {}
 
     while True:
@@ -125,7 +129,8 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         "BUY" if "🟢 BUY —" in result else
                         "SELL" if "🔴 SELL —" in result else None
                     )
-                    is_new_signal = direction is not None and last_alert.get(key) != direction
+                    alert_key = (chat_id, symbol, horizon)
+                    is_new_signal = direction is not None and last_alert.get(alert_key) != direction
                     now = asyncio.get_running_loop().time()
                     heartbeat_due = now - last_heartbeat.get(chat_id, 0.0) >= 600
 
@@ -190,7 +195,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                             log.exception("Gold SMS notification failed")
 
                     if is_new_signal and direction:
-                        last_alert[key] = direction
+                        last_alert[alert_key] = direction
                 except Exception as exc:
                     log.exception("Gold scheduled scan failed")
                     now = asyncio.get_running_loop().time()
