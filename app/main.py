@@ -5,6 +5,7 @@ import os
 import uvicorn
 
 from app.bot import run_bot
+from app.ai_reviewer import OpenAITradeReviewer
 from app.config import settings
 from app.market_data import HybridMarketDataClient, TwelveDataClient
 from app.scanner import Scanner
@@ -23,7 +24,8 @@ async def main():
     store = SignalStore(settings.database_path)
     fallback = TwelveDataClient(settings.twelvedata_api_key)
     market = HybridMarketDataClient(fallback, settings.mt5_bridge_url, settings.mt5_bridge_token)
-    scanner = Scanner(market, store, settings.timeframes, settings.min_signal_confidence)
+    reviewer = OpenAITradeReviewer(settings.openai_api_key, settings.openai_model, settings.openai_reasoning_effort) if settings.openai_api_key else None
+    scanner = Scanner(market, store, settings.timeframes, settings.min_signal_confidence, reviewer=reviewer)
 
     web_app = create_web_app(market, settings.telegram_bot_token)
     server = uvicorn.Server(uvicorn.Config(
