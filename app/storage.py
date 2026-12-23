@@ -82,7 +82,7 @@ class SignalStore:
         return sorted({row[0] for row in self.subscriptions()})
 
     def confirm_candidate(self, symbol: str, direction: str | None, candle_stamp: str) -> int:
-        """Count a direction only once per distinct closed 5m candle; reset on conflict/WAIT."""
+        """Count a direction only once per distinct closed entry-timeframe candle; reset on conflict/WAIT."""
         with self._connect() as con:
             row = con.execute(
                 "SELECT direction,last_candle,consecutive_count FROM signal_confirmation WHERE symbol=?",
