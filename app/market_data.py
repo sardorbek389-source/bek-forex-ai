@@ -14,7 +14,7 @@ class TwelveDataClient:
 
     # Cache closed candles for most of their interval. Higher-timeframe candles
     # do not change every scan, so refetching them wastes API credits.
-    CACHE_TTL = {"1min": 45, "5min": 240, "15min": 720, "30min": 1440, "1h": 3000, "4h": 12000}
+    CACHE_TTL = {"1min": 55, "5min": 240, "15min": 720, "30min": 1440, "1h": 3000, "4h": 12000}
 
     def __init__(self, api_key: str):
         self.api_key = api_key
@@ -59,9 +59,11 @@ class TwelveDataClient:
     def _quota_exhausted(message: str, code: str = "") -> bool:
         text = f"{code} {message}".lower()
         return any(term in text for term in (
-            "run out of api credits", "credits for the day", "daily api limit",
-            "monthly api limit", "quota exhausted", "credits exhausted",
-            "not enough api credits", "api credits have been used",
+            "run out of api", "api credit", "credits for the day",
+            "credits for today", "daily api limit", "monthly api limit",
+            "quota exhausted", "quota exceeded", "credits exhausted",
+            "not enough credits", "credit limit", "daily limit reached",
+            "monthly limit reached", "trial limit", "plan limit",
         ))
 
     @staticmethod
