@@ -327,7 +327,8 @@ class Scanner:
                 "Avtomatik monitoring davom etadi; signal tasdiqlansa darhol xabar beraman.",
                 f"Qisqa sabab: {reason}",
                 f"1h {higher_1h} | 4h {higher_4h} | 15m {mid_15m} | {horizon} {selected['direction']}",
-                f"24h strategiya: BUY {strategy.get('buy_votes', 0)} / SELL {strategy.get('sell_votes', 0)}",
+                f"Strategiya oilalari: {advanced['evaluated_families']} | BUY {strategy.get('buy_votes', 0)} / SELL {strategy.get('sell_votes', 0)}",
+                "Feed ulanmagan: news/calendar, DXY, real yields, COMEX open interest, footprint/CVD.",
                 f"10m indikatorlar: score {selected['score']} | ADX {selected['adx']:.1f} | RSI {selected['rsi']:.1f} | EMA20 {fmt(selected['ema20'])} | close {fmt(price)}",
             ]
         if direction in ("BUY", "SELL"):
@@ -336,6 +337,8 @@ class Scanner:
                 f"📡 {'MT5 broker feed' if getattr(self.market, 'mt5_enabled', False) else 'Twelve Data API'}",
                 f"🧭 1h: {higher_1h} | 4h: {higher_4h} | 15m: {mid_15m} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
                 f"MTF confluence: {combined['confidence']}/100 (yutuq ehtimoli emas)",
+                f"Strategiya oilalari: {advanced['evaluated_families']} | BUY {advanced['buy_families']} / SELL {advanced['sell_families']}",
+                "Feed ulanmagan: news/calendar, DXY, real yields, COMEX OI, footprint/CVD.",
                 f"📊 Texnik tekshiruv: {(ai_review or {}).get('quality', 'not run')} — {(ai_review or {}).get('rationale', 'candidate signal yo‘q')}",
                 "Strategiya dalillari:",
             ])
