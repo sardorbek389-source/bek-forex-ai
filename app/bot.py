@@ -100,7 +100,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-    # Scan every minute; send one analysis report per newly closed 1m candle.
+# Scan every minute; send Telegram messages only for newly confirmed trade directions.
     # One notification per continuing direction; WAIT states stay silent.
     last_alert: dict[tuple[str, str], str] = {}
 
@@ -131,7 +131,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     if last_alert.get(key) == direction:
                         continue
 
-                    report = "🔔 BEK GOLD AI — YANGI TASDIQLANGAN SIGNAL\\n\\n" + result
+                    report = "🔔 BEK GOLD AI — YANGI TASDIQLANGAN SIGNAL\n\n" + result
                     try:
                         await bot.send_message(chat_id, report[:4090])
                         log.info("Telegram Gold signal sent to chat %s (direction=%s, candle=%s)", chat_id, direction, candle_stamp)
