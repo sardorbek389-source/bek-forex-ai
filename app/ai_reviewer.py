@@ -3,6 +3,8 @@
 The model may veto a candidate, but it cannot create a trade or invent prices.
 """
 import json
+import asyncio
+import re
 
 import httpx
 
@@ -81,8 +83,43 @@ class OpenAITradeReviewer:
                     headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
                     json=body,
                 )
+                if response.status_code == 429:
+                    # OpenAI uses 429 for both transient rate limits and exhausted
+                    # project/account quota. Retry only transient limits, never quota errors.
+                    try:
+                        error_payload = response.json()
+                        error_obj = error_payload.get("error", {})
+                        error_code = str(error_obj.get("code") or error_obj.get("type") or "")
+                        error_message = str(error_obj.get("message") or response.text)
+                    except ValueError:
+                        error_code, error_message = "", response.text
+                    detail = f"{error_code} {error_message}".lower()
+                    if "insufficient_quota" in detail or "billing" in detail or "quota" in detail:
+                        raise AIReviewError(
+                            "OpenAI API 429: loyiha/akkaunt krediti yoki billing limiti tugagan. "
+                            "OpenAI Platform → Settings → Billing va Usage limitni tekshiring; "
+                            "kod ichidan bu limitni aylanib o‘tib bo‘lmaydi."
+                        )
+                    retry_after = response.headers.get("retry-after", "")
+                    try:
+                        delay = min(max(float(retry_after), 1.0), 20.0)
+                    except (TypeError, ValueError):
+                        match = re.search(r"try again in ([0-9.]+)s", error_message, re.I)
+                        delay = min(max(float(match.group(1)), 1.0), 20.0) if match else 3.0
+                    await asyncio.sleep(delay)
+                    response = await client.post(
+                        self.URL,
+                        headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+                        json=body,
+                    )
                 response.raise_for_status()
                 payload = response.json()
+        except AIReviewError:
+            raise
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            detail = exc.response.text[:700]
+            raise AIReviewError(f"OpenAI review HTTP {status}: {detail}") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise AIReviewError(f"OpenAI review API xatosi: {exc}") from exc
 
