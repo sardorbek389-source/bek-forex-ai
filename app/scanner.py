@@ -135,9 +135,15 @@ class Scanner:
             raise MarketDataError(f"Live bid/ask eskirgan ({quote_age:.1f} soniya); yangi broker quote kutilmoqda.")
         bid, ask = float(quote["bid"]), float(quote["ask"])
         spread = float(quote.get("spread", ask - bid))
+        indicative_quote = bool(quote.get("indicative", False))
+        quote_source = str(quote.get("source", "unknown"))
         max_spread = getattr(self.settings, "max_gold_spread", 0.60)
-        if spread <= 0 or spread > max_spread:
+        # Indicative last price has no broker spread; keep it usable for analysis,
+        # but label every entry clearly as a reference price, not executable Bid/Ask.
+        if not indicative_quote and (spread <= 0 or spread > max_spread):
             raise MarketDataError(f"Gold spread {spread:.2f} USD; ruxsat etilgan maksimum {max_spread:.2f}. Signal bloklandi.")
+        if indicative_quote:
+            bid = ask = (bid + ask) / 2
 
         calendar_state = {"blocked": False, "events": [], "checked_at": now_utc}
         require_calendar = getattr(self.settings, "require_economic_calendar", True)
@@ -417,17 +423,17 @@ class Scanner:
         elif calendar_state.get("error"):
             calendar_line = "USD economic calendar: unavailable — " + str(calendar_state["error"])
         if direction == "BUY":
-            rows = [f"🥇 {symbol}", "", f"🟢 BUY — broker ASK entry: {fmt(entry)}",
+            rows = [f"🥇 {symbol}", "", f"🟢 BUY — {'REFERENCE entry (indicative)' if indicative_quote else 'broker ASK entry'}: {fmt(entry)}",
                     f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}", f"TP3: {fmt(tp3)}",
                     f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
                     f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
-                    f"Live quote time: {quote_local:%H:%M:%S} | Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f}",
+                    f"Price feed: {quote_source} | {quote_local:%H:%M:%S} | {'broker Bid/Ask unavailable; reference only' if indicative_quote else f'Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f}'}",
                     f"Entry zone: {buy_entry_zone[0]:.{quote_digits}f}–{buy_entry_zone[1]:.{quote_digits}f}",
                     f"Entry validity: next 2 closed {horizon} candles; expire {entry_deadline_local:%H:%M:%S} Tashkent.",
                     f"TP1 pace estimate: ~{max(1, math.ceil(abs(tp1-entry)/expected_move))} candles (~{max(1, math.ceil(abs(tp1-entry)/expected_move))*bar_minutes} min); estimate, not a deadline.",
                     calendar_line, "", f"Sabab: {reason}"]
         elif direction == "SELL":
-            rows = [f"🥇 {symbol}", "", f"🔴 SELL — broker BID entry: {fmt(entry)}",
+            rows = [f"🥇 {symbol}", "", f"🔴 SELL — {'REFERENCE entry (indicative)' if indicative_quote else 'broker BID entry'}: {fmt(entry)}",
                     f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}", f"TP3: {fmt(tp3)}",
                     f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
                     f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
@@ -444,7 +450,7 @@ class Scanner:
                 "🔎 Tahlil yakunlandi — hozircha tasdiqlangan BUY/SELL yo‘q.",
                 "Avtomatik monitoring davom etadi; signal tasdiqlansa darhol xabar beraman.",
                 f"Qisqa sabab: {reason}",
-                f"Live quote: Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f} | quote {quote_local:%H:%M:%S} Tashkent",
+                f"Live price: {fmt((bid + ask) / 2)} | {quote_source} | {quote_local:%H:%M:%S} Tashkent" if indicative_quote else f"Live quote: Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f} | quote {quote_local:%H:%M:%S} Tashkent",
                 f"Vaqt: {local_now:%Y-%m-%d %H:%M:%S} Tashkent | oxirgi yopilgan sham {candle_time:%H:%M:%S}",
                 calendar_line,
                 f"1h {higher_1h} | 4h {higher_4h} | 15m {mid_15m} | {horizon} {selected['direction']}",
@@ -455,11 +461,11 @@ class Scanner:
         if direction in ("BUY", "SELL"):
             rows.extend([
                 "",
-                f"📡 {'MT5 broker feed' if getattr(self.market, 'mt5_enabled', False) else 'Twelve Data API'}",
+                f"📡 {quote_source}",
                 f"🧭 1h: {higher_1h} | 4h: {higher_4h} | 15m: {mid_15m} | {horizon}: {selected['direction']} (score {selected['score']}, ADX {selected['adx']:.1f})",
                 f"MTF confluence: {combined['confidence']}/100 (yutuq ehtimoli emas)",
                 f"Strategiya oilalari: {advanced['evaluated_families']} | BUY {advanced['buy_families']} / SELL {advanced['sell_families']}",
-                "Feed ulanmagan: news/calendar, DXY, real yields, COMEX OI, footprint/CVD.",
+                "Eslatma: indikativ narx bilan entry brokerda farq qilishi mumkin; aniq execution uchun MT5 broker quote ulang." if indicative_quote else "Qo‘shimcha feedlar: DXY, real yields, COMEX OI, footprint/CVD ulanmagan.",
                 f"📊 Texnik tekshiruv: {(ai_review or {}).get('quality', 'not run')} — {(ai_review or {}).get('rationale', 'candidate signal yo‘q')}",
                 "Strategiya dalillari:",
             ])
