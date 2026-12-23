@@ -12,7 +12,7 @@ from app.storage import SignalStore
 
 log = logging.getLogger(__name__)
 GOLD = "XAU/USD"
-HORIZON = "5m"
+HORIZON = "1m"
 SCAN_LOCK = asyncio.Lock()
 
 
@@ -100,7 +100,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-    # Scan every 10 minutes; send one analysis report per newly closed 10m candle.
+    # Scan every minute; send one analysis report per newly closed 1m candle.
     last_alert: dict[tuple[str, str], tuple[str, str]] = {}
     last_report: dict[tuple[str, str], str] = {}
 
@@ -181,7 +181,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
         except Exception:
             log.exception("Gold auto-monitor loop failed")
 
-        await asyncio.sleep(300)
+        await asyncio.sleep(60)
 
 
 async def run_bot(token: str, scanner: Scanner, store: SignalStore, mini_app_url: str = ""):
