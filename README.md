@@ -6,13 +6,13 @@ Private-use, single-operator Gold research bot. It analyzes closed market candle
 
 1. Monitor XAU/USD Gold only. The bot binds to its first private Telegram operator and automatically starts Gold monitoring on `/start` (no market/timeframe menu or subscription button).
 2. Re-scan continuously; confirmations are counted only across distinct closed 5-minute candles, never repeated cached scans.
-3. Evaluate up to 500 closed 5-minute candles in the prior 24 hours: EMA20/50, RSI, MACD, ATR, market structure, BOS, liquidity sweep/reclaim, engulfing/impulse candles, support/resistance and Fibonacci retracements. Independent strategy families are scored separately.
+3. Evaluate closed candles across 5m/15m/1h/4h and the selected entry timeframe. The strategy laboratory groups trend, momentum, price action, SMC/ICT proxies, BOS/liquidity sweeps, FVG/displacement, chart patterns, Wyckoff spring/upthrust, Fibonacci, volatility, mean reversion, regression, Donchian, Ichimoku, Stochastic, CCI, volume-weighted and session-range methods. Each family emits at most one directional vote; overlapping methods are consolidated to avoid double-counting.
 4. Require at least four independent reasons in one direction, higher-timeframe context, no 15m opposition, and a confirmed closed 5-minute entry candle.
-5. Send qualified entry evidence to OpenAI Responses API using `gpt-6.3-astra` with high reasoning effort. The model can veto a setup; it cannot create a trade, alter prices, or bypass the technical filters. Only a strong approval is accepted. If the API key is missing, unavailable or returns an unclear result, the system fails closed and returns WAIT.
+5. Send qualified entry evidence to the configured OpenAI Responses API model with high reasoning effort. The reviewer can veto but cannot create a trade, alter prices, or bypass deterministic filters. Only a `strong` approval is accepted. Missing API key, API failure or unclear response fails closed to WAIT.
 6. Alerts require the same BUY/SELL across two different closed 5-minute candles. Repeated scans of the same cached candle do not count. The loop checks every 60 seconds; market-data cache limits control provider usage. WAIT/errors are logged silently.
 7. Telegram receives the full analysis, the four or five strongest aligned strategy reasons and chart. SMS is sent only for a newly confirmed signal, to no more than two configured phone numbers.
 
-The confluence score is agreement between technical timeframes, not a probability of winning. No model or indicator can guarantee profitable trades. Backtesting and paper-trading validation are still required before live use.
+Data limitations are explicit: true footprint/order-book/CVD, COMEX open interest, economic news/calendar, DXY and Treasury real-yield confirmation are not inferred from spot OHLC candles. They remain unavailable until their dedicated data feeds are configured. The confluence score is agreement between technical families/timeframes, not a probability of winning. Every family must be validated with out-of-sample backtests and paper trading; no model or indicator guarantees profitable trades.
 
 ## Market data
 
