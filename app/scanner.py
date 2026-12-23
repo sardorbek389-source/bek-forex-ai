@@ -494,6 +494,19 @@ class Scanner:
             f"• {name}: {'BUY' if vote > 0 else 'SELL' if vote < 0 else 'NEUTRAL'}"
             for name, vote in strategy["strategy_votes"].items()
         )
+        indicators = advanced["indicator_snapshot"]
+        rows.append("MARKET STRUCTURE: " + indicators["market_structure"])
+        rows.append(
+            "INDICATORS 1m: "
+            f"RSI(14) {indicators['rsi_14']} | MACD {indicators['macd']} / Signal {indicators['macd_signal']} | "
+            f"ADX {indicators['adx_14']} | +DI {indicators['plus_di']} / -DI {indicators['minus_di']} | "
+            f"Stoch %K {indicators['stochastic_k']} | CCI {indicators['cci_20']} | ATR {indicators['atr_14']}"
+        )
+        rows.append(
+            "EMA: " + " | ".join(
+                f"{period}: {indicators[f'ema_{period}']:.3f}" for period in (9, 21, 50, 100, 200)
+            )
+        )
         fib = market_levels = advanced["levels"]
         rows.append("Fibonacci retracement — 1m swing:")
         rows.append("BUY impulse: " + " | ".join(f"{k}: {v:.2f}" for k, v in fib["fib_up"].items()))
@@ -508,6 +521,8 @@ class Scanner:
         market_levels = advanced["levels"]
         chart_levels = {
             "support": levels["support"], "resistance": levels["resistance"],
+            "market_swing_high": market_levels["swing_high"],
+            "market_swing_low": market_levels["swing_low"],
             **{f"fib_up_{k}": v for k, v in market_levels["fib_up"].items()},
             **{f"fib_down_{k}": v for k, v in market_levels["fib_down"].items()},
             **{f"fib_ext_up_{k}": v for k, v in market_levels["fib_extensions_up"].items()},
