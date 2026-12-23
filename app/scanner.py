@@ -234,6 +234,23 @@ class Scanner:
         opposing_reasons = sell_reasons if candidate == "BUY" else buy_reasons if candidate == "SELL" else []
         self.last_signal_reasons = aligned_reasons
         last_entry = selected_df.iloc[-1]
+        prior_entry = selected_df.iloc[-21:-1]
+        prior_resistance = float(prior_entry.high.max())
+        prior_support = float(prior_entry.low.min())
+        retest_tolerance = 0.10 * atr if atr and atr > 0 else 0.0
+        # Require a breakout/retest close rather than chasing an extended candle.
+        buy_retest_confirmed = (
+            float(last_entry.low) <= prior_resistance + retest_tolerance
+            and float(last_entry.close) > prior_resistance
+            and float(last_entry.close) > float(last_entry.open)
+            and ask <= prior_resistance + (0.35 * atr if atr and atr > 0 else 0)
+        )
+        sell_retest_confirmed = (
+            float(last_entry.high) >= prior_support - retest_tolerance
+            and float(last_entry.close) < prior_support
+            and float(last_entry.close) < float(last_entry.open)
+            and bid >= prior_support - (0.35 * atr if atr and atr > 0 else 0)
+        )
         # The selected timeframe's full technical direction is the entry confirmation.
         # Do not reject an otherwise aligned setup solely because the last candle body
         # is green/doji while the 10m trend, score, EMA, ADX and RSI all confirm SELL.
@@ -242,12 +259,12 @@ class Scanner:
         selected_buy_ok = (
             price > selected["ema20"] and selected["score"] >= 2
             and selected["adx"] >= 18 and selected["rsi"] < 72
-            and bullish_entry_confirmed
+            and bullish_entry_confirmed and buy_retest_confirmed
         )
         selected_sell_ok = (
             price < selected["ema20"] and selected["score"] <= -2
             and selected["adx"] >= 18 and selected["rsi"] > 28
-            and bearish_entry_confirmed
+            and bearish_entry_confirmed and sell_retest_confirmed
         )
         buy_blockers = []
         if price <= selected["ema20"]: buy_blockers.append("narx EMA20 ustiga chiqmagan")
@@ -255,12 +272,14 @@ class Scanner:
         if selected["adx"] < 18: buy_blockers.append(f"ADX {selected['adx']:.1f} < 18")
         if selected["rsi"] >= 72: buy_blockers.append(f"RSI {selected['rsi']:.1f} haddan tashqari yuqori")
         if not bullish_entry_confirmed: buy_blockers.append("yopilgan sham bullish tasdig‘i bermadi")
+        if not buy_retest_confirmed: buy_blockers.append("breakoutdan keyingi retest tasdiqlanmadi yoki entry narxi cho‘zilib ketgan")
         sell_blockers = []
         if price >= selected["ema20"]: sell_blockers.append("narx EMA20 ostiga tushmagan")
         if selected["score"] > -2: sell_blockers.append(f"score {selected['score']} > -2")
         if selected["adx"] < 18: sell_blockers.append(f"ADX {selected['adx']:.1f} < 18")
         if selected["rsi"] <= 28: sell_blockers.append(f"RSI {selected['rsi']:.1f} oversold chegarasida")
         if not bearish_entry_confirmed: sell_blockers.append("yopilgan sham bearish tasdig‘i bermadi")
+        if not sell_retest_confirmed: sell_blockers.append("breakoutdan keyingi retest tasdiqlanmadi yoki entry narxi cho‘zilib ketgan")
 
         direction, reason = "WAIT", ""
         if candidate == "BUY":
