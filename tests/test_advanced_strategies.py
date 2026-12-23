@@ -23,6 +23,10 @@ def test_strategy_engine_evaluates_multiple_independent_families():
     assert set(result["votes"].values()) <= {-1, 0, 1}
     assert "fibonacci" in result["votes"]
     assert "harmonic_waves" in result["votes"]
+    assert "market_structure" in result["votes"]
+    assert result["indicator_snapshot"]["rsi_14"] >= 0
+    assert result["indicator_snapshot"]["adx_14"] >= 0
+    assert "Higher High" in result["indicator_snapshot"]["market_structure"] or "Lower High" in result["indicator_snapshot"]["market_structure"] or "RANGE" in result["indicator_snapshot"]["market_structure"] or "TRANSITION" in result["indicator_snapshot"]["market_structure"]
     assert result["buy_families"] == sum(v > 0 for v in result["votes"].values())
     assert result["sell_families"] == sum(v < 0 for v in result["votes"].values())
     assert set(result["levels"]["fib_up"]) == {"0.236", "0.382", "0.500", "0.618", "0.786"}
