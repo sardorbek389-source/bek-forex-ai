@@ -1,5 +1,6 @@
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pandas as pd
@@ -43,7 +44,14 @@ class TwelveDataClient:
         # Credit exhaustion is distinct from a burst/throughput 429. Do not
         # hammer the provider; re-check quota at a slow cadence.
         if kind == "quota":
-            cooldown = 3600
+            # Daily-credit exhaustion is not a one-hour burst limit. Pause until
+            # the next UTC day boundary (plus a small reset buffer) so the bot
+            # does not waste another request while the provider quota is still empty.
+            now_utc = datetime.now(timezone.utc)
+            next_day = (now_utc + timedelta(days=1)).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+            cooldown = max(3600, int((next_day - now_utc).total_seconds()) + 90)
         else:
             try:
                 cooldown = max(30, min(900, int(float(retry_after)))) if retry_after else 60
