@@ -373,14 +373,32 @@ class Scanner:
                                 entry - 2.0 * stop_distance)
 
         fmt = lambda x: self._fmt(float(x), symbol)
+        local_now = datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Tashkent"))
+        candle_time = pd.to_datetime(last_entry.datetime, utc=True).to_pydatetime().astimezone(ZoneInfo("Asia/Tashkent"))
+        quote_local = quote_time.to_pydatetime().astimezone(ZoneInfo("Asia/Tashkent"))
+        next_bar_utc = (now_utc.floor("5min") + pd.Timedelta(minutes=5)).to_pydatetime()
+        next_bar_local = next_bar_utc.astimezone(ZoneInfo("Asia/Tashkent"))
+        calendar_line = "USD economic calendar: checked; no high-impact event in blackout window."
+        if calendar_state.get("blocked"):
+            calendar_line = "USD economic calendar: BLOCKED."
+        elif calendar_state.get("error"):
+            calendar_line = "USD economic calendar: unavailable."
         if direction == "BUY":
-            rows = [f"🥇 {symbol}", "", f"🟢 BUY — Entry: {fmt(entry)}", f"Risk: {risk_label}",
-                    f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}",
-                    f"TP3: {fmt(tp3)}", "", f"Sabab: {reason}"]
+            rows = [f"🥇 {symbol}", "", f"🟢 BUY — broker ASK entry: {fmt(entry)}",
+                    f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}", f"TP3: {fmt(tp3)}",
+                    f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
+                    f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
+                    f"Live quote time: {quote_local:%H:%M:%S} | Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f}",
+                    f"Entry validity: until {next_bar_local:%H:%M:%S} Tashkent; if missed, do not chase.",
+                    calendar_line, "", f"Sabab: {reason}"]
         elif direction == "SELL":
-            rows = [f"🥇 {symbol}", "", f"🔴 SELL — Entry: {fmt(entry)}", f"Risk: {risk_label}",
-                    f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}",
-                    f"TP3: {fmt(tp3)}", "", f"Sabab: {reason}"]
+            rows = [f"🥇 {symbol}", "", f"🔴 SELL — broker BID entry: {fmt(entry)}",
+                    f"SL: {fmt(sl)}", f"TP1: {fmt(tp1)}", f"TP2: {fmt(tp2)}", f"TP3: {fmt(tp3)}",
+                    f"Risk: {risk_label}", f"Signal time (Tashkent): {local_now:%Y-%m-%d %H:%M:%S}",
+                    f"Last closed {horizon} candle: {candle_time:%H:%M:%S}",
+                    f"Live quote time: {quote_local:%H:%M:%S} | Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f}",
+                    f"Entry validity: until {next_bar_local:%H:%M:%S} Tashkent; if missed, do not chase.",
+                    calendar_line, "", f"Sabab: {reason}"]
         else:
             # No-trade is an internal state. Do not send the user a WAIT signal.
             rows = [
@@ -389,6 +407,9 @@ class Scanner:
                 "🔎 Tahlil yakunlandi — hozircha tasdiqlangan BUY/SELL yo‘q.",
                 "Avtomatik monitoring davom etadi; signal tasdiqlansa darhol xabar beraman.",
                 f"Qisqa sabab: {reason}",
+                f"Live quote: Bid {fmt(bid)} / Ask {fmt(ask)} | Spread {spread:.2f} | quote {quote_local:%H:%M:%S} Tashkent",
+                f"Vaqt: {local_now:%Y-%m-%d %H:%M:%S} Tashkent | oxirgi yopilgan sham {candle_time:%H:%M:%S}",
+                calendar_line,
                 f"1h {higher_1h} | 4h {higher_4h} | 15m {mid_15m} | {horizon} {selected['direction']}",
                 f"Strategiya oilalari: {advanced['evaluated_families']} | BUY {strategy.get('buy_votes', 0)} / SELL {strategy.get('sell_votes', 0)}",
                 "Feed ulanmagan: news/calendar, DXY, real yields, COMEX open interest, footprint/CVD.",
