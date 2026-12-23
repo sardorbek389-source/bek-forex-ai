@@ -144,7 +144,26 @@ def evaluate_strategy_families(df: pd.DataFrame) -> dict:
         a,b=lows[-2:]; neck=float(h.iloc[a:b+1].max())
         if b-a>=5 and abs(float(l.iloc[a]-l.iloc[b]))<=.45*av and px>neck: pat=1
     put("chart_patterns", pat, f"Confirmed M/W neckline break -> {'BUY' if pat>0 else 'SELL'}")
-    # 8) Volatility breakout / Bollinger squeeze.
+    # 8) Harmonic / Elliott-style swing-ratio heuristic (not a trained pattern model).
+    pivots = []
+    for i in range(2, len(d)-2):
+        if float(h.iloc[i]) >= float(h.iloc[i-2:i+3].max()):
+            pivots.append((i, float(h.iloc[i]), "H"))
+        if float(l.iloc[i]) <= float(l.iloc[i-2:i+3].min()):
+            pivots.append((i, float(l.iloc[i]), "L"))
+    pivots.sort(key=lambda z: z[0])
+    harmonic = 0
+    if len(pivots) >= 4:
+        p0, p1, p2, p3 = pivots[-4:]
+        ab = abs(p1[1]-p0[1]); bc = abs(p2[1]-p1[1]); cd = abs(p3[1]-p2[1])
+        ratio_bc = bc / max(ab, 1e-9); ratio_cd = cd / max(ab, 1e-9)
+        ratio_ok = .382 <= ratio_bc <= .886 and .85 <= ratio_cd <= 1.15
+        if ratio_ok and [p[2] for p in (p0,p1,p2,p3)] == ["H","L","H","L"] and last.close > last.open:
+            harmonic = 1
+        elif ratio_ok and [p[2] for p in (p0,p1,p2,p3)] == ["L","H","L","H"] and last.close < last.open:
+            harmonic = -1
+    put("harmonic_waves", harmonic, f"Harmonic AB=CD swing-ratio heuristic -> {'BUY' if harmonic>0 else 'SELL'}")
+    # 9) Volatility breakout / Bollinger squeeze.
     mid=c.rolling(20).mean(); sd=c.rolling(20).std(ddof=0)
     width=(4*sd/mid.replace(0,np.nan)).fillna(0)
     squeeze=width.iloc[-2] <= width.tail(100).quantile(.2)
