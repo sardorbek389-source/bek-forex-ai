@@ -108,7 +108,7 @@ class TwelveDataClient:
             raise MarketDataError("TWELVEDATA_API_KEY sozlanmagan.")
         cached = self._quote_cache.get(symbol)
         now = time.monotonic()
-        if cached and now - cached[0] < 15:
+        if cached and now - cached[0] < 20:
             return dict(cached[1])
         self._ensure_not_limited()
         params = {"symbol": symbol, "apikey": self.api_key, "format": "JSON"}
@@ -132,7 +132,9 @@ class TwelveDataClient:
 
                 # Prefer genuine bid/ask when the provider supplies them.
                 try:
-                    return self._normalise_quote(payload)
+                    result = self._normalise_quote(payload)
+                    self._quote_cache[symbol] = (time.monotonic(), result)
+                    return dict(result)
                 except MarketDataError:
                     pass
 
