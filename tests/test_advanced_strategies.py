@@ -24,6 +24,11 @@ def test_strategy_engine_evaluates_multiple_independent_families():
     assert "fibonacci" in result["votes"]
     assert result["buy_families"] == sum(v > 0 for v in result["votes"].values())
     assert result["sell_families"] == sum(v < 0 for v in result["votes"].values())
+    assert set(result["levels"]["fib_up"]) == {"0.236", "0.382", "0.500", "0.618", "0.786"}
+    assert "bullish_order_block" in result["levels"]
+    assert "bearish_order_block" in result["levels"]
+    assert "bullish_fvg" in result["levels"]
+    assert "bearish_fvg" in result["levels"]
 
 
 def test_external_data_dependent_strategies_are_not_fabricated():
