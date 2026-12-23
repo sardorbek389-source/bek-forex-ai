@@ -88,6 +88,19 @@ class Scanner:
             df = self._closed_candles(df, timeframe)
             if len(df) < 205:
                 raise MarketDataError(f"{timeframe}: tahlil uchun shamlar yetarli emas ({len(df)}).")
+            # Stale market feeds must never be treated as current trading evidence.
+            freshness = {
+                "5min": pd.Timedelta(minutes=15),
+                "15min": pd.Timedelta(minutes=45),
+                "1h": pd.Timedelta(hours=3),
+                "4h": pd.Timedelta(hours=12),
+            }[timeframe]
+            latest_stamp = pd.to_datetime(df.datetime.iloc[-1], utc=True)
+            age = pd.Timestamp.now(tz="UTC") - latest_stamp
+            if age > freshness:
+                raise MarketDataError(
+                    f"{timeframe}: oxirgi yopilgan sham eskirgan ({age}); yangi bozor ma'lumoti kutilmoqda. Signal bloklandi."
+                )
             frames[timeframe] = df
             results[timeframe] = analyze_timeframe(df.tail(220))
 
