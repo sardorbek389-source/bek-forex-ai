@@ -541,34 +541,98 @@ class Scanner:
     @staticmethod
     def _make_chart(df, symbol, levels, entry=None, sl=None, tp=None,
                     buy_trigger=None, sell_trigger=None, horizon="5m"):
-        view = df.tail(288).copy()
-        close = view.close
+        """Render a readable OHLC candlestick map with trend, RSI and nearby zones."""
+        from matplotlib.patches import Rectangle
+
+        view = df.tail(240).copy().reset_index(drop=True)
+        close = pd.to_numeric(view.close, errors="coerce")
+        op = pd.to_numeric(view.open, errors="coerce")
+        high = pd.to_numeric(view.high, errors="coerce")
+        low = pd.to_numeric(view.low, errors="coerce")
+        x = range(len(view))
+        ema9 = close.ewm(span=9, adjust=False).mean()
         ema20 = close.ewm(span=20, adjust=False).mean()
         ema50 = close.ewm(span=50, adjust=False).mean()
-        fig, ax = plt.subplots(figsize=(11, 5))
-        ax.plot(range(len(view)), close, label="Close", linewidth=1.5)
-        ax.plot(range(len(view)), ema20, label="EMA20", linewidth=1)
-        ax.plot(range(len(view)), ema50, label="EMA50", linewidth=1)
-        ax.axhline(levels["support"], linestyle="--", label="Support")
-        ax.axhline(levels["resistance"], linestyle="--", label="Resistance")
+        ema200 = close.ewm(span=200, adjust=False).mean()
+        delta = close.diff()
+        gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
+        loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
+        rs = gain / loss.replace(0, float("nan"))
+        rsi = (100 - 100 / (1 + rs)).fillna(50)
+
+        fig, (ax, rax) = plt.subplots(
+            2, 1, figsize=(14, 8), sharex=True,
+            gridspec_kw={"height_ratios": [3.2, 1], "hspace": .08}
+        )
+        for i in x:
+            o, h, l, cl = float(op.iloc[i]), float(high.iloc[i]), float(low.iloc[i]), float(close.iloc[i])
+            ax.vlines(i, l, h, linewidth=.8, alpha=.9)
+            bottom = min(o, cl)
+            height = max(abs(cl-o), max((h-l)*.006, 1e-6))
+            ax.add_patch(Rectangle((i-.32, bottom), .64, height, alpha=.75))
+        ax.plot(x, ema9, label="EMA 9", linewidth=.9)
+        ax.plot(x, ema20, label="EMA 20", linewidth=1.1)
+        ax.plot(x, ema50, label="EMA 50", linewidth=1.1)
+        if len(view) >= 200:
+            ax.plot(x, ema200, label="EMA 200", linewidth=1.1)
+
+        current = float(close.iloc[-1])
+        recent_range = max(float(high.max()-low.min()), 1e-9)
+        pad = recent_range * .08
+        ymin, ymax = float(low.min())-pad, float(high.max())+pad
+        ax.set_ylim(ymin, ymax)
+
+        # Only show levels that intersect the visible chart range.
+        level_lines = []
         for key, value in levels.items():
-            if key.startswith("fib_"):
-                ax.axhline(value, linestyle=":", linewidth=.8, label=key.replace("_", " ").upper())
-        for key in ("bullish_order_block", "bearish_order_block", "bullish_fvg", "bearish_fvg"):
+            if key.startswith("fib_") and isinstance(value, (int, float)) and ymin <= value <= ymax:
+                level_lines.append((key, float(value)))
+        # Merge nearly coincident horizontal lines to avoid unreadable overplotting.
+        level_lines.sort(key=lambda item: item[1])
+        merged = []
+        tolerance = max(recent_range * .003, 0.01)
+        for label, value in level_lines:
+            if merged and abs(value-merged[-1][1]) <= tolerance:
+                merged[-1][0] += " / " + label
+                merged[-1][1] = (merged[-1][1] + value) / 2
+            else:
+                merged.append([label, value])
+        for label, value in merged:
+            ax.axhline(value, linestyle=":", linewidth=.75, alpha=.65, label=f"{label.replace('_',' ').upper()} {value:.2f}")
+
+        for key, label in (("support", "Support"), ("resistance", "Resistance"),
+                           ("market_swing_high", "Swing high"), ("market_swing_low", "Swing low")):
+            value = levels.get(key)
+            if isinstance(value, (int, float)) and ymin <= value <= ymax:
+                ax.axhline(float(value), linestyle="--", linewidth=1, alpha=.75, label=f"{label} {float(value):.2f}")
+
+        for key, label in (("bullish_order_block", "Bullish OB"), ("bearish_order_block", "Bearish OB"),
+                           ("bullish_fvg", "Bullish FVG"), ("bearish_fvg", "Bearish FVG")):
             zone = levels.get(key)
-            if zone:
-                ax.axhspan(zone["low"], zone["high"], alpha=.12, label=key.replace("_", " ").upper())
+            if zone and ymin <= float(zone["high"]) and float(zone["low"]) <= ymax:
+                ax.axhspan(max(ymin, float(zone["low"])), min(ymax, float(zone["high"])),
+                           alpha=.12, label=f"{label} {float(zone['low']):.2f}-{float(zone['high']):.2f}")
+
         for value, label in ((buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
-                             (entry, "ENTRY"), (sl, "SL"), (tp, "TP")):
-            if value is not None:
-                ax.axhline(value, linestyle=":", label=label)
-        ax.set_title(f"{symbol} | {horizon} technical map")
-        ax.set_xlabel("Recent candles")
+                             (entry, "ENTRY"), (sl, "STOP LOSS"), (tp, "TAKE PROFIT")):
+            if value is not None and ymin <= float(value) <= ymax:
+                ax.axhline(float(value), linestyle="-.", linewidth=1.1, label=f"{label} {float(value):.2f}")
+
+        ax.set_title(f"{symbol} | {horizon} candlestick + EMA + S/R + Fibonacci + OB/FVG")
         ax.set_ylabel("Price")
         ax.grid(True, alpha=.2)
-        ax.legend(loc="best", fontsize=8)
-        fig.tight_layout()
+        ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), fontsize=7, ncol=1, framealpha=.9)
+
+        rax.plot(x, rsi, label=f"RSI 14 ({float(rsi.iloc[-1]):.1f})", linewidth=1)
+        rax.axhline(70, linestyle="--", linewidth=.8, alpha=.7)
+        rax.axhline(50, linestyle=":", linewidth=.7, alpha=.6)
+        rax.axhline(30, linestyle="--", linewidth=.8, alpha=.7)
+        rax.set_ylim(0, 100)
+        rax.set_ylabel("RSI")
+        rax.set_xlabel("Recent closed candles (oldest → newest)")
+        rax.grid(True, alpha=.2)
+        fig.subplots_adjust(left=.07, right=.79, top=.92, bottom=.09)
         output = BytesIO()
-        fig.savefig(output, format="png", dpi=140)
+        fig.savefig(output, format="png", dpi=150, bbox_inches="tight")
         plt.close(fig)
         return output.getvalue()
