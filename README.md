@@ -5,21 +5,21 @@ Private-use, single-operator Gold research bot. It analyzes closed market candle
 ## Analysis pipeline
 
 1. Monitor XAU/USD Gold only. The bot binds to its first private Telegram operator and automatically starts Gold monitoring on `/start` (no market/timeframe menu or subscription button).
-2. Re-scan continuously; confirmations are counted only across distinct closed 5-minute candles, never repeated cached scans.
-3. Evaluate closed candles across 5m/15m/1h/4h and the selected entry timeframe. The strategy laboratory groups trend, momentum, price action, SMC/ICT proxies, BOS/liquidity sweeps, FVG/displacement, chart patterns, Wyckoff spring/upthrust, Fibonacci, volatility, mean reversion, regression, Donchian, Ichimoku, Stochastic, CCI, volume-weighted and session-range methods. Each family emits at most one directional vote; overlapping methods are consolidated to avoid double-counting.
-4. Require at least three independent strategy-family votes in one direction, aligned 1h and 4h context, no 15m opposition, a fresh closed 5-minute entry candle and an independent strong AI review.
+2. Re-scan XAU/USD every minute; the entry timeframe is 1m. Confirmations are counted only across distinct closed 1-minute candles, never repeated cached scans.
+3. Evaluate closed candles across 1m/5m/15m/1h/4h; 1m is the execution/entry timeframe while higher frames provide directional context. The strategy laboratory groups trend, momentum, price action, SMC/ICT proxies, BOS/liquidity sweeps, FVG/displacement, chart patterns, Wyckoff spring/upthrust, Fibonacci, volatility, mean reversion, regression, Donchian, Ichimoku, Stochastic, CCI, volume-weighted and session-range methods. Each family emits at most one directional vote; overlapping methods are consolidated to avoid double-counting.
+4. Require at least three independent strategy-family votes in one direction, aligned 1h and 4h context, no 15m opposition, a fresh closed 1-minute entry candle and an independent strong AI review.
 5. Send qualified entry evidence to the configured OpenAI Responses API model with high reasoning effort. The reviewer can veto but cannot create a trade, alter prices, or bypass deterministic filters. Only a `strong` approval is accepted. Missing API key, API failure or unclear response fails closed to WAIT.
-6. Alerts require the same BUY/SELL across two different closed 5-minute candles. Repeated scans of the same cached candle do not count. The scheduled scanner runs every 5 minutes, aligned with distinct closed 5-minute confirmation candles; market-data cache limits control provider usage. WAIT/errors are logged silently.
+6. Alerts require the same BUY/SELL across two different closed 1-minute candles. Repeated scans of the same cached candle do not count. The scheduled scanner runs every 60 seconds. An entry is valid for the next two 1-minute candles only; after that, cancel it rather than chase the market. WAIT/errors are logged silently.
 7. Telegram receives the full analysis, the strongest aligned strategy reasons, unavailable-feed notices and chart. SMS is sent only for a newly confirmed signal, to no more than two configured phone numbers.
 
-Data limitations are explicit: true footprint/order-book/CVD, COMEX open interest, economic news/calendar, DXY and Treasury real-yield confirmation are not inferred from spot OHLC candles. They remain unavailable until their dedicated data feeds are configured. XGBoost/Random Forest/LSTM/HMM/reinforcement-learning models are research-only until a clean historical dataset, walk-forward training and out-of-sample validation are in place; untrained models never vote. A live bid/ask quote with timestamp and an acceptable spread is mandatory; entries use Ask for BUY and Bid for SELL. The entry must show a closed-candle breakout/retest and cannot be chased if already extended. Signals show Tashkent issue time, quote time, spread and expiry at the next 5-minute boundary. USD high-impact releases block entries 30 minutes before through 20 minutes after the event. The FMP calendar returns UTC timestamps. The confluence score is agreement between technical families/timeframes, not a probability of winning. Every family must be validated with out-of-sample backtests and paper trading; no model or indicator guarantees profitable trades.
+Data limitations are explicit: true footprint/order-book/CVD, COMEX open interest, economic news/calendar, DXY and Treasury real-yield confirmation are not inferred from spot OHLC candles. They remain unavailable until their dedicated data feeds are configured. XGBoost/Random Forest/LSTM/HMM/reinforcement-learning models are research-only until a clean historical dataset, walk-forward training and out-of-sample validation are in place; untrained models never vote. A live bid/ask quote with timestamp and an acceptable spread is mandatory; entries use Ask for BUY and Bid for SELL. The entry must show a closed-candle breakout/retest and cannot be chased if already extended. Signals show exact Tashkent issue time, last closed 1m candle, broker Bid/Ask, a narrow retest entry zone, and a two-candle entry expiry. BUY uses Ask and SELL uses Bid. The 1m stop is placed beyond the recent 8-candle swing with an ATR buffer; TP1/TP2/TP3 are 1R/1.5R/2R. TP1 candle/minute pace is a statistical estimate only, never a guaranteed arrival time. USD high-impact releases block entries 30 minutes before through 20 minutes after the event. The FMP calendar returns UTC timestamps. The confluence score is agreement between technical families/timeframes, not a probability of winning. Every family must be validated with out-of-sample backtests and paper trading; no model or indicator guarantees profitable trades.
 
 ## Market data
 
 - Preferred: authenticated, read-only MT5 bridge connected to the user's broker terminal.
 - Fallback: Twelve Data API.
 - When MT5 is connected, the bot uses broker candles and quotes; otherwise it labels Twelve Data as the source.
-- The 10-minute timeframe is resampled from closed 5-minute OHLC candles.
+- The 1-minute entry timeframe uses native closed 1m OHLC candles. The 10-minute timeframe is resampled from closed 5-minute OHLC candles.
 
 ## Required environment
 
@@ -35,7 +35,7 @@ Recommended OpenAI defaults:
 - `REQUIRE_ECONOMIC_CALENDAR=true` (fail closed)
 - `CALENDAR_BLACKOUT_BEFORE_MINUTES=30`
 - `CALENDAR_BLACKOUT_AFTER_MINUTES=20`
-- `MAX_QUOTE_AGE_SECONDS=90`
+- `MAX_QUOTE_AGE_SECONDS=20`
 - `MAX_GOLD_SPREAD=0.60` (USD)
 
 ## Economic calendar
