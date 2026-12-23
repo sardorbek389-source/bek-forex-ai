@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-6.3-astra"
     openai_reasoning_effort: str = "high"
+    fmp_api_key: str = ""
+    require_economic_calendar: bool = True
+    calendar_blackout_before_minutes: int = 30
+    calendar_blackout_after_minutes: int = 20
+    max_quote_age_seconds: int = 30
+    max_gold_spread: float = 0.60
     eskiz_email: str = ""
     eskiz_password: str = ""
     eskiz_from: str = "4546"
