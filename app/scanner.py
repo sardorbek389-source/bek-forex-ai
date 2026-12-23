@@ -234,19 +234,31 @@ class Scanner:
         opposing_reasons = sell_reasons if candidate == "BUY" else buy_reasons if candidate == "SELL" else []
         self.last_signal_reasons = aligned_reasons
         last_entry = selected_df.iloc[-1]
-        prior_entry = selected_df.iloc[-21:-1]
-        prior_resistance = float(prior_entry.high.max())
-        prior_support = float(prior_entry.low.min())
+        breakout_candle = selected_df.iloc[-2]
+        setup_window = selected_df.iloc[-22:-2]
+        prior_resistance = float(setup_window.high.max())
+        prior_support = float(setup_window.low.min())
         retest_tolerance = 0.10 * atr if atr and atr > 0 else 0.0
-        # Require a breakout/retest close rather than chasing an extended candle.
+        # Require two distinct closed candles: first a range breakout, then a
+        # successful retest/reclaim. A first impulse candle alone is not an entry.
+        buy_breakout_confirmed = (
+            float(breakout_candle.close) > prior_resistance
+            and float(breakout_candle.close) > float(breakout_candle.open)
+        )
+        sell_breakout_confirmed = (
+            float(breakout_candle.close) < prior_support
+            and float(breakout_candle.close) < float(breakout_candle.open)
+        )
         buy_retest_confirmed = (
-            float(last_entry.low) <= prior_resistance + retest_tolerance
+            buy_breakout_confirmed
+            and float(last_entry.low) <= prior_resistance + retest_tolerance
             and float(last_entry.close) > prior_resistance
             and float(last_entry.close) > float(last_entry.open)
             and ask <= prior_resistance + (0.35 * atr if atr and atr > 0 else 0)
         )
         sell_retest_confirmed = (
-            float(last_entry.high) >= prior_support - retest_tolerance
+            sell_breakout_confirmed
+            and float(last_entry.high) >= prior_support - retest_tolerance
             and float(last_entry.close) < prior_support
             and float(last_entry.close) < float(last_entry.open)
             and bid >= prior_support - (0.35 * atr if atr and atr > 0 else 0)
@@ -318,7 +330,7 @@ class Scanner:
             else:
                 review_evidence = {
                     "symbol": symbol, "direction": direction, "entry_timeframe": horizon,
-                    "last_closed_entry_candle": last_entry.to_dict(),
+                    "last_closed_entry_candle": last_entry.to_dict(), "breakout_candle": breakout_candle.to_dict(), "breakout_levels": {"prior_resistance": prior_resistance, "prior_support": prior_support},
                     "selected_timeframe": selected,
                     "higher_timeframes": {"1h": results["1h"], "4h": results["4h"], "15m": results["15min"]},
                     "strategy_votes": strategy.get("strategy_votes", {}),
