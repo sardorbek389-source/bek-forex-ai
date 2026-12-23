@@ -60,9 +60,9 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             scanner,
             "⏳ BEK GOLD AI YOZMOQDA...\n\n"
             "XAU/USD bozoridan jonli ma’lumot olinmoqda. "
-            "Yopilgan shamlar, 24 soatlik strategiyalar va 1h/4h/15m tasdiqlari tekshirilmoqda.\n"
+            "Yopilgan 1m shamlar, 24 soatlik strategiyalar va 5m/15m/1h/4h tasdiqlari tekshirilmoqda.\n"
             "Tahlil tugashi bilan natija shu xabarda chiqadi.\n\n"
-            "Avtomatik monitoring yoqildi: bozor har 5 daqiqada qayta tekshiriladi. Faqat tasdiqlangan BUY/SELL signali yuboriladi.",
+            "Avtomatik monitoring yoqildi: XAU/USD har 1 daqiqada qayta tekshiriladi. Faqat tasdiqlangan BUY/SELL signali yuboriladi.",
         )
 
     @dp.message(Command("signal"))
