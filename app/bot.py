@@ -189,8 +189,21 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
 
                     if is_new_signal and direction:
                         last_alert[key] = direction
-                except Exception:
+                except Exception as exc:
                     log.exception("Gold scheduled scan failed")
+                    now = asyncio.get_running_loop().time()
+                    if now - last_heartbeat.get(chat_id, 0.0) >= 600:
+                        try:
+                            await bot.send_message(
+                                chat_id,
+                                "⏱ BEK GOLD AI — 10 DAQIQALIK MONITORING\\n\\n"
+                                "🥇 XAU/USD: ENTRY TEKSHIRILMADI.\\n"
+                                "Bozor ma’lumoti/API vaqtincha mavjud emas; shuning uchun BUY/SELL entry bor yoki yo‘qligini hozir tasdiqlab bo‘lmaydi.\\n\\n"
+                                f"Sabab: {str(exc)[:700]}"
+                            )
+                            last_heartbeat[chat_id] = now
+                        except Exception:
+                            log.exception("Could not send Gold data-unavailable heartbeat")
         except Exception:
             log.exception("Gold auto-monitor loop failed")
 
