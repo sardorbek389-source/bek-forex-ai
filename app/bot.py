@@ -135,14 +135,14 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         continue
 
                     if direction:
-                        status_line = f"🥇 XAU/USD: ENTRY BOR — {direction}"
+                        status_line = f"🟢 BOR — {direction}"
                         heading = (
                             "🔔 YANGI TASDIQLANGAN SIGNAL"
                             if is_new_signal else
                             "⏱ 10 DAQIQALIK BOZOR YANGILANISHI"
                         )
                     else:
-                        status_line = "🥇 XAU/USD: ENTRY YO‘Q — hozircha tasdiqlangan kirish nuqtasi mavjud emas."
+                        status_line = "🔴 YO‘Q"
                         heading = "⏱ 10 DAQIQALIK BOZOR YANGILANISHI"
 
                     # Put the actionable status first so the user sees ENTRY BOR/YO‘Q
@@ -198,8 +198,8 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         try:
                             await bot.send_message(
                                 chat_id,
-                                "⏱ BEK GOLD AI — 10 DAQIQALIK MONITORING\\n\\n"
-                                "🥇 XAU/USD: ENTRY TEKSHIRILMADI.\\n"
+                                "⚠️ TEKSHIRILMADI\\n\\n"
+                                "🥇 XAU/USD bozor ma’lumoti/API vaqtincha mavjud emas.\\n"
                                 "Bozor ma’lumoti/API vaqtincha mavjud emas; shuning uchun BUY/SELL entry bor yoki yo‘qligini hozir tasdiqlab bo‘lmaydi.\\n\\n"
                                 f"Sabab: {str(exc)[:700]}"
                             )
