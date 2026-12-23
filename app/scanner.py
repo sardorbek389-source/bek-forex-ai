@@ -507,7 +507,7 @@ class Scanner:
         message = "\n".join(rows)
         market_levels = advanced["levels"]
         chart_levels = {
-            "support": strategy["support"], "resistance": strategy["resistance"],
+            "support": levels["support"], "resistance": levels["resistance"],
             **{f"fib_up_{k}": v for k, v in market_levels["fib_up"].items()},
             **{f"fib_down_{k}": v for k, v in market_levels["fib_down"].items()},
             **{f"fib_ext_up_{k}": v for k, v in market_levels["fib_extensions_up"].items()},
@@ -518,7 +518,7 @@ class Scanner:
             "bearish_fvg": market_levels["bearish_fvg"],
         }
         self.last_chart = self._make_chart(
-            history_24h, symbol, chart_levels, entry, sl, tp1, buy_trigger, sell_trigger, "24h strategy"
+            selected_df, symbol, chart_levels, entry, sl, tp1, buy_trigger, sell_trigger, "1m strategy"
         )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message
