@@ -70,7 +70,7 @@ def evaluate_strategy_families(df: pd.DataFrame) -> dict:
             reasons[name] = why
 
     # 1) Trend / moving-average family.
-    trend = 1 if ema[21].iloc[-1] > ema[50].iloc[-1] > ema[100].iloc[-1] > ema[200].iloc[-1] and px > ema[20].iloc[-1] else -1 if ema[20].iloc[-1] < ema[50].iloc[-1] < ema[100].iloc[-1] < ema[200].iloc[-1] and px < ema[20].iloc[-1] else 0
+    trend = 1 if ema[21].iloc[-1] > ema[50].iloc[-1] > ema[100].iloc[-1] > ema[200].iloc[-1] and px > ema[21].iloc[-1] else -1 if ema[21].iloc[-1] < ema[50].iloc[-1] < ema[100].iloc[-1] < ema[200].iloc[-1] and px < ema[21].iloc[-1] else 0
     put("trend", trend, f"Trend stack: EMA20/50/100/200 -> {'BUY' if trend>0 else 'SELL'}")
     # 2) Momentum family (correlated oscillators intentionally one vote).
     mom = 1 if macd.iloc[-1] > macds.iloc[-1] and 52 < rsi.iloc[-1] < 72 else -1 if macd.iloc[-1] < macds.iloc[-1] and 28 < rsi.iloc[-1] < 48 else 0
