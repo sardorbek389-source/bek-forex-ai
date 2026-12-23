@@ -200,9 +200,10 @@ class Scanner:
         ai_review = None
         if direction in ("BUY", "SELL"):
             if not self.ai_reviewer:
-                direction = "WAIT"
-                ai_review = {"approved": False, "quality": "not configured", "rationale": "OPENAI_API_KEY yo‘q; AI mustaqil tekshiruvisiz signal yuborilmaydi.", "conflicts": []}
-                reason = "Texnik shartlar mos, ammo OpenAI mustaqil tekshiruv API kaliti yo‘q. OPENAI_API_KEY sozlangandan keyin signal ko‘rib chiqiladi."
+                # OpenAI is an optional second opinion, not a hard dependency.
+                # The deterministic technical filters can still approve a setup.
+                ai_review = {"approved": True, "quality": "not configured", "rationale": "OPENAI_API_KEY sozlanmagan; texnik tasdiqlar asosida davom etildi.", "conflicts": []}
+                reason += " OpenAI reviewer sozlanmagan; qaror texnik dalillar asosida berildi."
             else:
                 candle_stamp = str(pd.to_datetime(history_24h.datetime.iloc[-1], utc=True))
                 cache_key = (symbol, horizon, candle_stamp)
