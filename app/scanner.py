@@ -90,7 +90,8 @@ class Scanner:
             raise MarketDataError(f"Qo‘llab-quvvatlanmaydigan muddat: {horizon}")
         results, frames = {}, {}
         for timeframe in self.timeframes:
-            df = await self.market.candles(symbol, timeframe, outputsize=500 if timeframe == "5min" else 220)
+            requested_rows = 500 if timeframe == "5min" else 300 if timeframe == "1min" else 220
+            df = await self.market.candles(symbol, timeframe, outputsize=requested_rows)
             df = self._closed_candles(df, timeframe)
             if len(df) < 205:
                 raise MarketDataError(f"{timeframe}: tahlil uchun shamlar yetarli emas ({len(df)}).")
@@ -121,6 +122,11 @@ class Scanner:
             selected_df = self._closed_candles(selected_df, selected_interval)
             if len(selected_df) < 205:
                 raise MarketDataError(f"{horizon}: tahlil uchun shamlar yetarli emas ({len(selected_df)}).")
+        if len(selected_df) < 220:
+            raise MarketDataError(
+                f"{horizon}: barcha 1m strategiya oilalarini hisoblash uchun 220 ta yopilgan sham kerak; "
+                f"{len(selected_df)} ta olindi."
+            )
         selected = analyze_timeframe(selected_df)
 
         # Live bid/ask is mandatory for executable entry pricing and spread control.
