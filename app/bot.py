@@ -15,6 +15,31 @@ GOLD = "XAU/USD"
 HORIZON = "5m"
 
 
+async def _run_scan_for_message(message: Message, scanner: Scanner, status_text: str) -> None:
+    """Show a visible progress message, then replace it with the real scan result."""
+    status = await message.answer(status_text)
+    try:
+        result = await scanner.scan(GOLD, horizon=HORIZON)
+        await status.edit_text(result[:4090])
+        if scanner.last_chart:
+            from aiogram.types import BufferedInputFile
+            await message.answer_photo(
+                BufferedInputFile(scanner.last_chart, filename="XAU_USD_analysis.png"),
+                caption="🥇 XAU/USD — texnik tahlil xaritasi",
+            )
+    except Exception as exc:
+        log.exception("Manual Gold analysis failed")
+        detail = str(exc).strip() or "Noma’lum tahlil xatosi."
+        try:
+            await status.edit_text(
+                "⚠️ BOZOR TAHLILI BAJARILMADI\n\n"
+                "BUY/SELL signal chiqarilmadi. Sabab:\n"
+                + detail[:3000]
+            )
+        except Exception:
+            log.exception("Could not update Telegram scan status")
+
+
 def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "") -> Dispatcher:
     dp = Dispatcher()
 
@@ -28,15 +53,14 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
             await message.answer("Bu bot shaxsiy foydalanish uchun band qilingan.")
             return
         store.subscribe(chat_id, GOLD, HORIZON)
-        await message.answer(
-            "🥇 BEK GOLD AI MONITORING YOQILDI\n\n"
-            "Bozor: XAU/USD (faqat Gold)\n"
-            "Kuzatuv: 24/7, yopilgan 5m shamlar bo‘yicha\n"
-            "Tekshiruv: 24 soatlik strategiyalar + 4h/1h/15m/5m tasdiqlari\n"
-            "Signal: kamida 4 ta mustaqil dalil, entry tasdig‘i va OpenAI reviewer roziligi bilan.\n\n"
-            "WAIT xabarlari yuborilmaydi. Faqat kuchli BUY/SELL tasdiqlansa avtomatik xabar keladi.\n"
-            "To‘xtatish: /stop",
-            reply_markup=ReplyKeyboardRemove(),
+        await _run_scan_for_message(
+            message,
+            scanner,
+            "⏳ BEK GOLD AI YOZMOQDA...\n\n"
+            "XAU/USD bozoridan jonli ma’lumot olinmoqda. "
+            "Yopilgan shamlar, 24 soatlik strategiyalar va 1h/4h/15m tasdiqlari tekshirilmoqda.\n"
+            "Tahlil tugashi bilan natija shu xabarda chiqadi.\n\n"
+            "Avtomatik monitoring ham yoqildi: tasdiqlangan BUY/SELL bo‘lsa darhol xabar keladi.",
         )
 
     @dp.message(Command("signal"))
@@ -47,23 +71,13 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
         if not store.is_owner(message.chat.id):
             await message.answer("Avval /start bosing.")
             return
-        status = await message.answer("⏳ XAU/USD bozorining yopilgan shamlarini, 24 soatlik strategiyalarni va timeframe tasdiqlarini tekshiryapman...")
-        try:
-            result = await scanner.scan(GOLD, horizon=HORIZON)
-            await status.edit_text(result[:4090])
-            if scanner.last_chart:
-                from aiogram.types import BufferedInputFile
-                await message.answer_photo(
-                    BufferedInputFile(scanner.last_chart, filename="XAU_USD_analysis.png"),
-                    caption="🥇 XAU/USD — texnik tahlil xaritasi",
-                )
-        except Exception as exc:
-            log.exception("Manual Gold analysis failed")
-            detail = str(exc).strip() or "Noma’lum tahlil xatosi."
-            await status.edit_text(
-                "⚠️ Tahlil yakunlanmadi. Soxta signal bermaslik uchun BUY/SELL chiqarilmadi.\n\n"
-                + detail[:3000]
-            )
+        await _run_scan_for_message(
+            message,
+            scanner,
+            "⏳ BEK GOLD AI YOZMOQDA...\n\n"
+            "XAU/USD yopilgan shamlarini va barcha tasdiqlarni tekshiryapman. "
+            "Natija tayyor bo‘lishi bilan yuboraman.",
+        )
 
     @dp.message(Command("stop"))
     async def stop(message: Message):
@@ -78,15 +92,13 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
     @dp.message()
     async def ignore_other_messages(message: Message):
         if message.chat.type == "private" and store.is_owner(message.chat.id):
-            await message.answer("Gold monitoring faol. To‘xtatish: /stop")
+            await message.answer("Gold monitoring faol. Qo‘lda qayta tahlil: /signal | To‘xtatish: /stop")
 
     return dp
 
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
-    # The scanner already checks closed candles, MTF alignment, entry confirmation,
-    # independent strategy evidence and the OpenAI reviewer. Do not add a second
-    # two-candle gate here: it delayed valid alerts and could suppress them entirely.
+    # Scan every 30 seconds; only a new closed 5m candle can trigger a new alert.
     last_alert: dict[tuple[str, str], tuple[str, str]] = {}
     last_processed_candle: dict[tuple[str, str], str] = {}
 
@@ -119,9 +131,6 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                         log.warning("Gold candidate suppressed: only %s evidence items", len(reasons))
                         continue
 
-                    # One notification per confirmed setup. A fresh opposite signal,
-                    # or a later setup after a WAIT candle, can notify again.
-                    fingerprint = (direction, candle_stamp)
                     previous = last_alert.get(key)
                     if previous and previous[0] == direction:
                         continue
@@ -169,7 +178,7 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     except Exception:
                         log.exception("Gold SMS notification failed")
 
-                    last_alert[key] = fingerprint
+                    last_alert[key] = (direction, candle_stamp)
                 except Exception:
                     log.exception("Gold scheduled scan failed")
         except Exception:
