@@ -181,9 +181,8 @@ class Scanner:
             strategy.get("evidence", []) + advanced.get("diagnostics", [])
         )
 
-        # A signal is based on the full 24h strategy context, then confirmed by
-        # higher-timeframe direction and the selected entry timeframe. Avoid the
-        # old double-breakout gate, which made valid setups almost impossible.
+        # A signal starts with two independent strategy-family votes on 1m,
+        # then passes the closed-candle, 15m and higher-timeframe conflict checks.
         price = selected["close"]
         atr = selected["atr"]
         levels = support_resistance(selected_df, lookback=20)
