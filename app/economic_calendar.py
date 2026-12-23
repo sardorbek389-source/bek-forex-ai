@@ -18,7 +18,7 @@ class FMPEconomicCalendar:
     def __init__(self, api_key: str, cache_seconds: int = 300):
         self.api_key = api_key
         self.cache_seconds = cache_seconds
-        self._cached_at = 0.0
+        self._cached_at: float | None = None
         self._events: list[dict] = []
 
     async def events(self, now: datetime | None = None) -> list[dict]:
@@ -27,7 +27,7 @@ class FMPEconomicCalendar:
         now = now or datetime.now(timezone.utc)
         if now.tzinfo is None:
             raise ValueError("Calendar time must be timezone-aware.")
-        if time.monotonic() - self._cached_at < self.cache_seconds:
+        if self._cached_at is not None and time.monotonic() - self._cached_at < self.cache_seconds:
             return list(self._events)
 
         start = now.astimezone(timezone.utc).date()
