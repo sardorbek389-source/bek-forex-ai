@@ -13,13 +13,15 @@ from app.storage import SignalStore
 log = logging.getLogger(__name__)
 GOLD = "XAU/USD"
 HORIZON = "5m"
+SCAN_LOCK = asyncio.Lock()
 
 
 async def _run_scan_for_message(message: Message, scanner: Scanner, status_text: str) -> None:
     """Show a visible progress message, then replace it with the real scan result."""
     status = await message.answer(status_text)
     try:
-        result = await scanner.scan(GOLD, horizon=HORIZON)
+        async with SCAN_LOCK:
+            result = await scanner.scan(GOLD, horizon=HORIZON)
         await status.edit_text(result[:4090])
         if scanner.last_chart:
             from aiogram.types import BufferedInputFile
@@ -111,7 +113,8 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
             for chat_id, symbol, horizon in subscriptions:
                 key = (symbol, horizon)
                 try:
-                    result = await scanner.scan(symbol, horizon=horizon)
+                    async with SCAN_LOCK:
+                        result = await scanner.scan(symbol, horizon=horizon)
                     candle_stamp = getattr(scanner, "last_scan_candle", None)
                     if not candle_stamp or candle_stamp == last_processed_candle.get(key):
                         continue
