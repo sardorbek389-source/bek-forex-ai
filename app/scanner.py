@@ -146,14 +146,14 @@ class Scanner:
         if higher_4h == "SELL":
             sell_reasons.append("4h timeframe SELL confirmation")
 
-        htf_buy_ok = "BUY" in (higher_1h, higher_4h) and "SELL" not in (higher_1h, higher_4h)
-        htf_sell_ok = "SELL" in (higher_1h, higher_4h) and "BUY" not in (higher_1h, higher_4h)
+        htf_buy_ok = higher_1h == "BUY" and higher_4h == "BUY"
+        htf_sell_ok = higher_1h == "SELL" and higher_4h == "SELL"
         mid_buy_ok = mid_15m != "SELL"
         mid_sell_ok = mid_15m != "BUY"
-        # One clear independent strategy-family vote is enough to form a candidate.
-        # Entry-candle, EMA/score, timeframe-conflict, and OpenAI checks still apply.
-        buy_ready = buy_votes >= 1 and len(buy_reasons) >= 1 and htf_buy_ok
-        sell_ready = sell_votes >= 1 and len(sell_reasons) >= 1 and htf_sell_ok
+        # Require broad independent confluence; a single indicator cannot trigger a trade.
+        # Both higher timeframes must agree before entry checks are considered.
+        buy_ready = buy_votes >= 3 and len(buy_reasons) >= 3 and htf_buy_ok
+        sell_ready = sell_votes >= 3 and len(sell_reasons) >= 3 and htf_sell_ok
         candidate = "BUY" if buy_ready and not sell_ready else "SELL" if sell_ready and not buy_ready else "WAIT"
         aligned_reasons = buy_reasons if candidate == "BUY" else sell_reasons if candidate == "SELL" else []
         opposing_reasons = sell_reasons if candidate == "BUY" else buy_reasons if candidate == "SELL" else []
@@ -162,13 +162,13 @@ class Scanner:
         bullish_entry_candle = float(last_entry.close) > float(last_entry.open)
         bearish_entry_candle = float(last_entry.close) < float(last_entry.open)
         selected_buy_ok = (
-            price > selected["ema20"] and selected["score"] >= 1
-            and selected["adx"] >= 10 and selected["rsi"] < 72
+            price > selected["ema20"] and selected["score"] >= 2
+            and selected["adx"] >= 18 and selected["rsi"] < 72
             and bullish_entry_candle
         )
         selected_sell_ok = (
-            price < selected["ema20"] and selected["score"] <= -1
-            and selected["adx"] >= 12 and selected["rsi"] > 28
+            price < selected["ema20"] and selected["score"] <= -2
+            and selected["adx"] >= 18 and selected["rsi"] > 28
             and bearish_entry_candle
         )
 
