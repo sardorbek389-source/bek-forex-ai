@@ -101,7 +101,7 @@ def build_dispatcher(scanner: Scanner, store: SignalStore, mini_app_url: str = "
 
 async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
     # Re-scan once per minute; de-duplicate alerts by direction and closed candle.
-    last_alert: dict[tuple[str, str], tuple[str, str]] = {}
+    last_alert: dict[tuple[str, str], tuple[str, str]] = {}\n    last_report: dict[tuple[str, str], str] = {}
 
     while True:
         try:
@@ -118,67 +118,63 @@ async def _auto_scan_loop(bot: Bot, scanner: Scanner, store: SignalStore):
                     if not candle_stamp:
                         continue
 
+                    report_key = candle_stamp
+                    if last_report.get(key) == report_key:
+                        continue
+
                     direction = (
                         "BUY" if "🟢 BUY" in result else
                         "SELL" if "🔴 SELL" in result else None
                     )
-                    if direction is None:
-                        log.info("Gold scan %s: no confirmed setup on candle %s", symbol, candle_stamp)
-                        continue
+                    if direction:
+                        heading = "🔔 BEK GOLD AI — YANGI TASDIQLANGAN SIGNAL"
+                    else:
+                        heading = "📊 BEK GOLD AI — YANGI BOZOR TAHLILI"
 
-                    reasons = getattr(scanner, "last_signal_reasons", [])
-                    if not reasons:
-                        log.warning("Gold candidate suppressed: no clear aligned evidence")
-                        continue
-
-                    alert_key = (direction, candle_stamp)
-                    if last_alert.get(key) == alert_key:
-                        continue
-
-                    alert = (
-                        "🔔 BEK GOLD AI — TASDIQLANGAN SIGNAL\n\n"
-                        + result
-                        + "\n\nTasdiq: kamida 1 ta aniq yo‘nalishli strategiya dalili + "
-                          "entry sham tasdig‘i + timeframe filtri + OpenAI reviewer."
-                    )
+                    # Every new closed entry candle gets a detailed Telegram report,
+                    # even when no trade qualifies. BUY/SELL alerts remain distinct.
+                    report = heading + "\\n\\n" + result
                     try:
-                        await bot.send_message(chat_id, alert[:4090])
-                        log.info("Telegram Gold %s alert sent to chat %s", direction, chat_id)
+                        await bot.send_message(chat_id, report[:4090])
+                        log.info("Telegram Gold analysis report sent to chat %s (direction=%s, candle=%s)", chat_id, direction or "NO TRADE", candle_stamp)
                         if scanner.last_chart:
                             from aiogram.types import BufferedInputFile
                             await bot.send_photo(
                                 chat_id,
-                                BufferedInputFile(scanner.last_chart, filename="XAU_USD_confirmed.png"),
-                                caption="🥇 XAU/USD — tasdiqlangan setup xaritasi",
+                                BufferedInputFile(scanner.last_chart, filename="XAU_USD_analysis.png"),
+                                caption="🥇 XAU/USD — strategiyalar va timeframe tahlil xaritasi",
                             )
                     except Exception:
-                        log.exception("Could not send Gold Telegram alert to owner chat %s", chat_id)
+                        log.exception("Could not send Gold analysis report to owner chat %s", chat_id)
                         continue
 
-                    try:
-                        sms_lines = [
-                            line for line in result.splitlines()
-                            if line.startswith(("🟢 BUY", "🔴 SELL", "SL:", "TP1:", "TP2:", "TP3:"))
-                        ]
-                        sms_text = "BEK GOLD AI | " + " | ".join(sms_lines)
-                        sent = await send_signal_sms(
-                            sms_text,
-                            recipients=settings.signal_sms_to,
-                            eskiz_email=settings.eskiz_email,
-                            eskiz_password=settings.eskiz_password,
-                            eskiz_from=settings.eskiz_from,
-                            twilio_account_sid=settings.twilio_account_sid,
-                            twilio_auth_token=settings.twilio_auth_token,
-                            twilio_from_number=settings.twilio_from_number,
-                        )
-                        if sent:
-                            log.info("Sent %s SMS alert(s) for Gold %s", sent, direction)
-                        else:
-                            log.info("No SMS recipient/provider configured; Telegram alert was sent.")
-                    except Exception:
-                        log.exception("Gold SMS notification failed")
+                    # SMS is reserved for a newly confirmed trade signal only.
+                    if direction:
+                        alert_key = (direction, candle_stamp)
+                        if last_alert.get(key) != alert_key:
+                            try:
+                                sms_lines = [
+                                    line for line in result.splitlines()
+                                    if line.startswith(("🟢 BUY", "🔴 SELL", "SL:", "TP1:", "TP2:", "TP3:"))
+                                ]
+                                sms_text = "BEK GOLD AI | " + " | ".join(sms_lines)
+                                sent = await send_signal_sms(
+                                    sms_text,
+                                    recipients=settings.signal_sms_to,
+                                    eskiz_email=settings.eskiz_email,
+                                    eskiz_password=settings.eskiz_password,
+                                    eskiz_from=settings.eskiz_from,
+                                    twilio_account_sid=settings.twilio_account_sid,
+                                    twilio_auth_token=settings.twilio_auth_token,
+                                    twilio_from_number=settings.twilio_from_number,
+                                )
+                                if sent:
+                                    log.info("Sent %s SMS alert(s) for Gold %s", sent, direction)
+                            except Exception:
+                                log.exception("Gold SMS notification failed")
+                            last_alert[key] = alert_key
 
-                    last_alert[key] = alert_key
+                    last_report[key] = report_key
                 except Exception:
                     log.exception("Gold scheduled scan failed")
         except Exception:
