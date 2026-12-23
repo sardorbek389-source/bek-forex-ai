@@ -566,10 +566,12 @@ class Scanner:
         )
         for i in x:
             o, h, l, cl = float(op.iloc[i]), float(high.iloc[i]), float(low.iloc[i]), float(close.iloc[i])
-            ax.vlines(i, l, h, linewidth=.8, alpha=.9)
+            candle_color = "#16a34a" if cl >= o else "#dc2626"
+            ax.vlines(i, l, h, linewidth=.9, color=candle_color, alpha=.9)
             bottom = min(o, cl)
             height = max(abs(cl-o), max((h-l)*.006, 1e-6))
-            ax.add_patch(Rectangle((i-.32, bottom), .64, height, alpha=.75))
+            ax.add_patch(Rectangle((i-.32, bottom), .64, height,
+                                   facecolor=candle_color, edgecolor=candle_color, alpha=.78))
         ax.plot(x, ema9, label="EMA 9", linewidth=.9)
         ax.plot(x, ema20, label="EMA 20", linewidth=1.1)
         ax.plot(x, ema50, label="EMA 50", linewidth=1.1)
