@@ -155,8 +155,10 @@ class Scanner:
         htf_sell_ok = "SELL" in (higher_1h, higher_4h) and "BUY" not in (higher_1h, higher_4h)
         mid_buy_ok = mid_15m != "SELL"
         mid_sell_ok = mid_15m != "BUY"
-        buy_ready = buy_votes >= 3 and len(buy_reasons) >= 4 and htf_buy_ok
-        sell_ready = sell_votes >= 3 and len(sell_reasons) >= 4 and htf_sell_ok
+        # One clear independent strategy-family vote is enough to form a candidate.
+        # Entry-candle, EMA/score, timeframe-conflict, and OpenAI checks still apply.
+        buy_ready = buy_votes >= 1 and len(buy_reasons) >= 1 and htf_buy_ok
+        sell_ready = sell_votes >= 1 and len(sell_reasons) >= 1 and htf_sell_ok
         candidate = "BUY" if buy_ready and not sell_ready else "SELL" if sell_ready and not buy_ready else "WAIT"
         aligned_reasons = buy_reasons if candidate == "BUY" else sell_reasons if candidate == "SELL" else []
         opposing_reasons = sell_reasons if candidate == "BUY" else buy_reasons if candidate == "SELL" else []
@@ -166,7 +168,7 @@ class Scanner:
         bearish_entry_candle = float(last_entry.close) < float(last_entry.open)
         selected_buy_ok = (
             price > selected["ema20"] and selected["score"] >= 1
-            and selected["adx"] >= 12 and selected["rsi"] < 72
+            and selected["adx"] >= 10 and selected["rsi"] < 72
             and bullish_entry_candle
         )
         selected_sell_ok = (
@@ -183,7 +185,7 @@ class Scanner:
                 reason = f"BUY yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, ammo {horizon} yopilgan sham EMA/score/ADX va bullish candle bilan hali tasdiqlanmadi (score={selected['score']}, ADX={selected['adx']:.1f})."
             else:
                 direction = "BUY"
-                reason = f"{len(aligned_reasons)} ta mustaqil BUY dalili, 1h/4h konteksti va {horizon} entry sham tasdig‘i mos."
+                reason = f"{len(aligned_reasons)} ta aniq BUY strategiya dalili, yuqori timeframe konteksti va {horizon} yopilgan entry sham tasdig‘i mos."
         elif candidate == "SELL":
             if not mid_sell_ok:
                 reason = "SELL uchun 15m qarama-qarshi BUY ko‘rsatmoqda; kirish bloklandi."
@@ -191,9 +193,9 @@ class Scanner:
                 reason = f"SELL yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, ammo {horizon} yopilgan sham EMA/score/ADX va bearish candle bilan hali tasdiqlanmadi (score={selected['score']}, ADX={selected['adx']:.1f})."
             else:
                 direction = "SELL"
-                reason = f"{len(aligned_reasons)} ta mustaqil SELL dalili, 1h/4h konteksti va {horizon} entry sham tasdig‘i mos."
+                reason = f"{len(aligned_reasons)} ta aniq SELL strategiya dalili, yuqori timeframe konteksti va {horizon} yopilgan entry sham tasdig‘i mos."
         else:
-            reason = f"Kamida 4 ta bir yo‘nalishdagi mustaqil dalil topilmadi (BUY {len(buy_reasons)}, SELL {len(sell_reasons)}); shoshilinch signal bloklandi."
+            reason = f"BUY {len(buy_reasons)} / SELL {len(sell_reasons)} aniq strategiya dalili. Yo‘nalish va entry sham tasdig‘i bir tomonga mos kelmadi; signal yuborilmadi."
 
         ai_review = None
         if direction in ("BUY", "SELL"):
