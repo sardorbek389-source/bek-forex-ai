@@ -161,23 +161,40 @@ class Scanner:
         last_entry = selected_df.iloc[-1]
         bullish_entry_candle = float(last_entry.close) > float(last_entry.open)
         bearish_entry_candle = float(last_entry.close) < float(last_entry.open)
+        previous_entry_close = float(selected_df.iloc[-2].close)
+        # A strong directional close can confirm entry even when the candle body
+        # is small/green-red due to an opening gap. Never bypass EMA, score, ADX or RSI.
+        bullish_entry_confirmed = bullish_entry_candle or price > previous_entry_close
+        bearish_entry_confirmed = bearish_entry_candle or price < previous_entry_close
         selected_buy_ok = (
             price > selected["ema20"] and selected["score"] >= 2
             and selected["adx"] >= 18 and selected["rsi"] < 72
-            and bullish_entry_candle
+            and bullish_entry_confirmed
         )
         selected_sell_ok = (
             price < selected["ema20"] and selected["score"] <= -2
             and selected["adx"] >= 18 and selected["rsi"] > 28
-            and bearish_entry_candle
+            and bearish_entry_confirmed
         )
+        buy_blockers = []
+        if price <= selected["ema20"]: buy_blockers.append("narx EMA20 ustiga chiqmagan")
+        if selected["score"] < 2: buy_blockers.append(f"score {selected['score']} < +2")
+        if selected["adx"] < 18: buy_blockers.append(f"ADX {selected['adx']:.1f} < 18")
+        if selected["rsi"] >= 72: buy_blockers.append(f"RSI {selected['rsi']:.1f} haddan tashqari yuqori")
+        if not bullish_entry_confirmed: buy_blockers.append("yopilgan sham bullish tasdig‘i bermadi")
+        sell_blockers = []
+        if price >= selected["ema20"]: sell_blockers.append("narx EMA20 ostiga tushmagan")
+        if selected["score"] > -2: sell_blockers.append(f"score {selected['score']} > -2")
+        if selected["adx"] < 18: sell_blockers.append(f"ADX {selected['adx']:.1f} < 18")
+        if selected["rsi"] <= 28: sell_blockers.append(f"RSI {selected['rsi']:.1f} oversold chegarasida")
+        if not bearish_entry_confirmed: sell_blockers.append("yopilgan sham bearish tasdig‘i bermadi")
 
         direction, reason = "WAIT", ""
         if candidate == "BUY":
             if not mid_buy_ok:
                 reason = f"BUY uchun 15m qarama-qarshi SELL ko‘rsatmoqda; kirish bloklandi."
             elif not selected_buy_ok:
-                reason = f"BUY yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, ammo {horizon} yopilgan sham EMA/score/ADX va bullish candle bilan hali tasdiqlanmadi (score={selected['score']}, ADX={selected['adx']:.1f})."
+                reason = f"BUY yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, lekin entry tasdig‘i yetishmadi: {', '.join(buy_blockers)}."
             else:
                 direction = "BUY"
                 reason = f"{len(aligned_reasons)} ta aniq BUY strategiya dalili, yuqori timeframe konteksti va {horizon} yopilgan entry sham tasdig‘i mos."
@@ -185,7 +202,7 @@ class Scanner:
             if not mid_sell_ok:
                 reason = "SELL uchun 15m qarama-qarshi BUY ko‘rsatmoqda; kirish bloklandi."
             elif not selected_sell_ok:
-                reason = f"SELL yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, ammo {horizon} yopilgan sham EMA/score/ADX va bearish candle bilan hali tasdiqlanmadi (score={selected['score']}, ADX={selected['adx']:.1f})."
+                reason = f"SELL yo‘nalishida {len(aligned_reasons)} ta mustaqil dalil bor, lekin entry tasdig‘i yetishmadi: {', '.join(sell_blockers)}."
             else:
                 direction = "SELL"
                 reason = f"{len(aligned_reasons)} ta aniq SELL strategiya dalili, yuqori timeframe konteksti va {horizon} yopilgan entry sham tasdig‘i mos."
@@ -239,6 +256,7 @@ class Scanner:
                 f"Qisqa sabab: {reason}",
                 f"1h {higher_1h} | 4h {higher_4h} | 15m {mid_15m} | {horizon} {selected['direction']}",
                 f"24h strategiya: BUY {strategy.get('buy_votes', 0)} / SELL {strategy.get('sell_votes', 0)}",
+                f"10m indikatorlar: score {selected['score']} | ADX {selected['adx']:.1f} | RSI {selected['rsi']:.1f} | EMA20 {fmt(selected['ema20'])} | close {fmt(price)}",
             ]
         if direction in ("BUY", "SELL"):
             rows.extend([
