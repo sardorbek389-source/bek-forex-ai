@@ -12,7 +12,7 @@ Private-use, single-operator Gold research bot. It analyzes closed market candle
 6. Alerts require the same BUY/SELL across two different closed 5-minute candles. Repeated scans of the same cached candle do not count. The scheduled scanner runs every 5 minutes, aligned with distinct closed 5-minute confirmation candles; market-data cache limits control provider usage. WAIT/errors are logged silently.
 7. Telegram receives the full analysis, the strongest aligned strategy reasons, unavailable-feed notices and chart. SMS is sent only for a newly confirmed signal, to no more than two configured phone numbers.
 
-Data limitations are explicit: true footprint/order-book/CVD, COMEX open interest, economic news/calendar, DXY and Treasury real-yield confirmation are not inferred from spot OHLC candles. They remain unavailable until their dedicated data feeds are configured. XGBoost/Random Forest/LSTM/HMM/reinforcement-learning models are research-only until a clean historical dataset, walk-forward training and out-of-sample validation are in place; untrained models never vote. The confluence score is agreement between technical families/timeframes, not a probability of winning. Every family must be validated with out-of-sample backtests and paper trading; no model or indicator guarantees profitable trades.
+Data limitations are explicit: true footprint/order-book/CVD, COMEX open interest, economic news/calendar, DXY and Treasury real-yield confirmation are not inferred from spot OHLC candles. They remain unavailable until their dedicated data feeds are configured. XGBoost/Random Forest/LSTM/HMM/reinforcement-learning models are research-only until a clean historical dataset, walk-forward training and out-of-sample validation are in place; untrained models never vote. A live bid/ask quote with timestamp and an acceptable spread is mandatory; entries use Ask for BUY and Bid for SELL. The entry must show a closed-candle breakout/retest and cannot be chased if already extended. Signals show Tashkent issue time, quote time, spread and expiry at the next 5-minute boundary. USD high-impact releases block entries 30 minutes before through 20 minutes after the event. The FMP calendar returns UTC timestamps. The confluence score is agreement between technical families/timeframes, not a probability of winning. Every family must be validated with out-of-sample backtests and paper trading; no model or indicator guarantees profitable trades.
 
 ## Market data
 
@@ -26,11 +26,24 @@ Data limitations are explicit: true footprint/order-book/CVD, COMEX open interes
 - `TELEGRAM_BOT_TOKEN`
 - Either `MT5_BRIDGE_URL` + `MT5_BRIDGE_TOKEN`, or `TWELVEDATA_API_KEY`
 - `OPENAI_API_KEY` for independent AI review and any BUY/SELL alert. ChatGPT subscription does not include API usage; API billing is separate.
+- `FMP_API_KEY` for the USD economic calendar. Required by default: without a working calendar feed, BUY/SELL signals are blocked.
 - `SIGNAL_SMS_TO` for SMS recipients (comma-separated, maximum two).
 
 Recommended OpenAI defaults:
 - `OPENAI_MODEL=gpt-6.3-astra`
 - `OPENAI_REASONING_EFFORT=high`
+- `REQUIRE_ECONOMIC_CALENDAR=true` (fail closed)
+- `CALENDAR_BLACKOUT_BEFORE_MINUTES=30`
+- `CALENDAR_BLACKOUT_AFTER_MINUTES=20`
+- `MAX_QUOTE_AGE_SECONDS=90`
+- `MAX_GOLD_SPREAD=0.60` (USD)
+
+## Economic calendar
+
+- Provider: Financial Modeling Prep (FMP) stable Economic Calendar endpoint.
+- Only USD/US events are used for XAU/USD; high-impact events block new entries 30 minutes before and 20 minutes after by default.
+- Calendar timestamps are UTC and displayed in Asia/Tashkent time in bot reports.
+- Investing.com does not provide a public API; use an authorised data provider rather than scraping its website. Trading Economics offers live calendar API access but its listed Standard plan is substantially more expensive.
 
 ## Uzbekistan SMS
 
