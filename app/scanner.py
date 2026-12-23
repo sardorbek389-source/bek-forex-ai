@@ -235,8 +235,10 @@ class Scanner:
         mid_sell_ok = mid_15m != "BUY"
         # Require broad independent confluence; a single indicator cannot trigger a trade.
         # Both higher timeframes must agree before entry checks are considered.
-        buy_ready = buy_votes >= 3 and len(buy_reasons) >= 3 and htf_buy_ok
-        sell_ready = sell_votes >= 3 and len(sell_reasons) >= 3 and htf_sell_ok
+        # Independent strategy families are counted separately from timeframe context.
+        # 1h/4h agreement confirms direction; it is not an extra strategy vote.
+        buy_ready = buy_votes >= 3 and htf_buy_ok
+        sell_ready = sell_votes >= 3 and htf_sell_ok
         candidate = "BUY" if buy_ready and not sell_ready else "SELL" if sell_ready and not buy_ready else "WAIT"
         aligned_reasons = buy_reasons if candidate == "BUY" else sell_reasons if candidate == "SELL" else []
         opposing_reasons = sell_reasons if candidate == "BUY" else buy_reasons if candidate == "SELL" else []
@@ -328,7 +330,13 @@ class Scanner:
                 direction = "SELL"
                 reason = f"{len(aligned_reasons)} ta aniq SELL strategiya dalili, yuqori timeframe konteksti va {horizon} yopilgan entry sham tasdig‘i mos."
         else:
-            reason = f"BUY {len(buy_reasons)} / SELL {len(sell_reasons)} aniq strategiya dalili. Yo‘nalish va entry sham tasdig‘i bir tomonga mos kelmadi; signal yuborilmadi."
+            family_details = "; ".join(strategy.get("strategy_reasons", [])[:5]) or "yo‘nalishli strategiya dalili yo‘q"
+            reason = (
+                f"Mustaqil strategiya oilalari: BUY {buy_votes} / SELL {sell_votes} "
+                f"({advanced['evaluated_families']} oiladan). "
+                f"Timeframe: 1h {higher_1h}, 4h {higher_4h}, 15m {mid_15m}, {horizon} {selected['direction']}. "
+                f"Entry tasdig‘i yo‘q; signal yuborilmadi. Dalillar: {family_details}."
+            )
 
         if direction in ("BUY", "SELL") and calendar_state.get("blocked"):
             direction = "WAIT"
@@ -459,7 +467,7 @@ class Scanner:
                 f"Vaqt: {local_now:%Y-%m-%d %H:%M:%S} Tashkent | oxirgi yopilgan sham {candle_time:%H:%M:%S}",
                 calendar_line,
                 f"1h {higher_1h} | 4h {higher_4h} | 15m {mid_15m} | {horizon} {selected['direction']}",
-                f"Strategiya oilalari: {advanced['evaluated_families']} | BUY {strategy.get('buy_votes', 0)} / SELL {strategy.get('sell_votes', 0)}",
+                f"Mustaqil strategiya oilalari: {advanced['evaluated_families']} ta | BUY {buy_votes} / SELL {sell_votes}",
                 "Qo‘shimcha bozor feedlari ulanmagan: DXY, real yields, COMEX open interest, footprint/CVD.",
                 f"{horizon} indikatorlar: score {selected['score']} | ADX {selected['adx']:.1f} | RSI {selected['rsi']:.1f} | EMA20 {fmt(selected['ema20'])} | close {fmt(price)}",
             ]
