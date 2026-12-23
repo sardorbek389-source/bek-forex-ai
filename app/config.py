@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     require_economic_calendar: bool = True
     calendar_blackout_before_minutes: int = 30
     calendar_blackout_after_minutes: int = 20
-    max_quote_age_seconds: int = 30
+    max_quote_age_seconds: int = 90
     max_gold_spread: float = 0.60
     eskiz_email: str = ""
     eskiz_password: str = ""
