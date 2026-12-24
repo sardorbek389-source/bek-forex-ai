@@ -19,6 +19,11 @@ try {
 
 $python = (Get-Command python).Source
 $repoRoot = Split-Path $PSScriptRoot -Parent
+$tokenDir = Join-Path $env:APPDATA "BEK_GOLD_AI"
+New-Item -ItemType Directory -Force -Path $tokenDir | Out-Null
+$tokenPath = Join-Path $tokenDir "mt5_bridge_token.txt"
+[System.IO.File]::WriteAllText($tokenPath, $token, [System.Text.Encoding]::ASCII)
+Write-Host "Token saqlandi: $tokenPath (EA Inputs ichiga nusxalang)." -ForegroundColor Yellow
 $env:PYTHONPATH = $repoRoot
 & $python -m pip install --upgrade pip
 & $python -m pip install -r (Join-Path $PSScriptRoot "requirements-windows.txt")
