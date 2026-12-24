@@ -225,37 +225,3 @@ def panel_analysis(symbol: str = Query("XAUUSD")):
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host=HOST, port=PORT, log_level="info")
-
-
-@app.get("/api/panel-analysis", dependencies=[Depends(authorize)])
-def panel_analysis(symbol: str = Query("XAUUSD")):
-    """Run the repository's Python strategy families on live, closed MT5 candles."""
-    ensure_terminal()
-    actual = resolve_symbol(symbol)
-    tf_map = {
-        "1m": mt5.TIMEFRAME_M1,
-        "5m": mt5.TIMEFRAME_M5,
-        "15m": mt5.TIMEFRAME_M15,
-        "1h": mt5.TIMEFRAME_H1,
-        "4h": mt5.TIMEFRAME_H4,
-    }
-    frames = {name: rates_frame(actual, tf, 500) for name, tf in tf_map.items()}
-    tick = mt5.symbol_info_tick(actual)
-    info = mt5.symbol_info(actual)
-    if tick is None or info is None or tick.bid <= 0 or tick.ask <= tick.bid:
-        raise HTTPException(status_code=503, detail="MT5 broker Bid/Ask quote unavailable")
-    quote_data = {
-        "bid": float(tick.bid),
-        "ask": float(tick.ask),
-        "digits": int(info.digits),
-        "timestamp_utc": datetime.fromtimestamp(tick.time, timezone.utc).isoformat(),
-    }
-    try:
-        result = analyze_mt5_frames(frames, quote_data, actual)
-    except ValueError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    values = [result.direction]
-    for value in (result.entry, result.stop_loss, result.tp1, result.tp2, result.tp3):
-        values.append("0" if value is None else f"{value:.{info.digits}f}")
-    header = "RESULT|" + "|".join(values)
-    return PlainTextResponse(header + "\n" + result.report)
