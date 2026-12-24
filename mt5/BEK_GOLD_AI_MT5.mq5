@@ -172,7 +172,18 @@ bool AnalyzeWithPython()
   Comment(body);
   return false;
  }
- string direction=fields[1];
+ string candidateDirection=fields[1];
+ datetime evidenceBar=iTime(_Symbol,PERIOD_M1,0);
+ if(evidenceBar>0 && evidenceBar!=LastEvidenceBar)
+ {
+  LastEvidenceBar=evidenceBar;
+  if(candidateDirection=="BUY"){BuyStreak++;SellStreak=0;}
+  else if(candidateDirection=="SELL"){SellStreak++;BuyStreak=0;}
+  else {BuyStreak=0;SellStreak=0;}
+ }
+ string direction=candidateDirection;
+ if(candidateDirection=="BUY" && BuyStreak<ConfirmedBarsRequired) direction="WAIT";
+ if(candidateDirection=="SELL" && SellStreak<ConfirmedBarsRequired) direction="WAIT";
  double entry=StringToDouble(fields[2]),sl=StringToDouble(fields[3]);
  double tp1=StringToDouble(fields[4]),tp2=StringToDouble(fields[5]),tp3=StringToDouble(fields[6]);
  ObjectsDeleteAll(0,P);
@@ -213,10 +224,18 @@ bool AnalyzeWithPython()
  {
   ObjectSetString(0,ST,OBJPROP_TEXT,"BEK GOLD AI | DALIL YIG'ILMOQDA");
   ObjectSetInteger(0,ST,OBJPROP_COLOR,clrGold);
-  ObjectSetString(0,DT,OBJPROP_TEXT,"Strategiya dalillari va entry filtrlari tekshirilmoqda");
+  int streak=MathMax(BuyStreak,SellStreak);
+  ObjectSetString(0,DT,OBJPROP_TEXT,StringFormat("Tasdiq %d/%d | Python strategiyalari",streak,ConfirmedBarsRequired));
  }
  string report="";
  for(int i=1;i<rowCount;i++) report+=rows[i]+"\n";
+ if(candidateDirection=="BUY" || candidateDirection=="SELL")
+ {
+  if(direction=="WAIT")
+   report="DALIL YIG'ILMOQDA | "+candidateDirection+" tasdiq "+IntegerToString(MathMax(BuyStreak,SellStreak))+"/"+IntegerToString(ConfirmedBarsRequired)+"\n"+report;
+  else
+   report="SIGNAL TASDIQLANDI | "+candidateDirection+"\n"+report;
+ }
  Comment(report);
  Print(report);
  LastAnalysis=TimeCurrent();
@@ -230,7 +249,6 @@ void Analyze()
 {
  if(StringFind(_Symbol,"XAU")<0 && StringFind(_Symbol,"GOLD")<0){ObjectSetString(0,ST,OBJPROP_TEXT,"XAUUSD/Gold chartini oching.");return;}
  if(UsePythonEngine){AnalyzeWithPython();return;}
- if(StringFind(_Symbol,"XAU")<0 && StringFind(_Symbol,"GOLD")<0){ObjectSetString(0,ST,OBJPROP_TEXT,"XAUUSD/Gold chartini oching.");return;}
  ObjectSetString(0,ST,OBJPROP_TEXT,"Tahlil qilinmoqda...");ChartRedraw();
  ENUM_TIMEFRAMES p[5]={PERIOD_M1,PERIOD_M5,PERIOD_M15,PERIOD_H1,PERIOD_H4};
  TFData d[5];int buy=0,sell=0,valid=0;string report="";
