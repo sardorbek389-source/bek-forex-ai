@@ -8,12 +8,17 @@ input bool DrawFibonacci=true;
 input bool DrawFVG=true;
 input bool DrawOrderBlock=true;
 input bool DrawScenario=true;
+input bool AutoAnalyzeOnNewM1Bar=true;
+input int ConfirmedBarsRequired=3;
 input color BuyColor=clrLimeGreen;
 input color SellColor=clrTomato;
 
 string P="BEK_GOLD_AI_";
 string BTN="BEK_GOLD_AI_ANALYZE", ST="BEK_GOLD_AI_STATUS", DT="BEK_GOLD_AI_DETAILS";
 datetime LastAnalysis=0;
+datetime LastM1Bar=0;
+datetime LastEvidenceBar=0;
+int BuyStreak=0, SellStreak=0;
 
 struct TFData { ENUM_TIMEFRAMES tf; int vote; double rsi,atr,close,high,low; string why; };
 
@@ -136,9 +141,19 @@ void Analyze()
   report+=StringFormat("%s %s RSI %.1f | %s\n",TFName(p[i]),d[i].vote>0?"BUY":d[i].vote<0?"SELL":"WAIT",d[i].rsi,d[i].why);
  }
  if(valid<5){ObjectSetString(0,ST,OBJPROP_TEXT,"WAIT | M1/M5/M15/H1/H4 tarixi yetarli emas");ObjectSetString(0,DT,OBJPROP_TEXT,"MT5 chart history yuklanishini kuting.");Print(report);return;}
- bool bull=d[3].vote>0 && d[4].vote>0 && buy>=3 && sell==0;
- bool bear=d[3].vote<0 && d[4].vote<0 && sell>=3 && buy==0;
- string sig=bull?"BUY":bear?"SELL":"WAIT";
+ bool bullCandidate=d[3].vote>0 && d[4].vote>0 && buy>=3 && sell==0;
+ bool bearCandidate=d[3].vote<0 && d[4].vote<0 && sell>=3 && buy==0;
+ datetime evidenceBar=iTime(_Symbol,PERIOD_M1,0);
+ if(evidenceBar>0 && evidenceBar!=LastEvidenceBar)
+ {
+  LastEvidenceBar=evidenceBar;
+  if(bullCandidate){BuyStreak++;SellStreak=0;}
+  else if(bearCandidate){SellStreak++;BuyStreak=0;}
+  else {BuyStreak=0;SellStreak=0;}
+ }
+ bool bull=bullCandidate && BuyStreak>=ConfirmedBarsRequired;
+ bool bear=bearCandidate && SellStreak>=ConfirmedBarsRequired;
+ string sig=bull?"BUY":bear?"SELL":"DALIL YIG'ILMOQDA";
  ObjectsDeleteAll(0,P);
  MqlRates r[];ArraySetAsSeries(r,true);int n=CopyRates(_Symbol,_Period,1,MathMax(BarsToScan,40),r);
  if(n<30){Panel();ObjectSetString(0,ST,OBJPROP_TEXT,"WAIT | Chart shamlar yetarli emas");return;}
@@ -165,14 +180,36 @@ void Analyze()
  }
  ObjectSetString(0,ST,OBJPROP_TEXT,"BEK GOLD AI | "+sig+" | 5/5 TF");
  ObjectSetInteger(0,ST,OBJPROP_COLOR,c);
- ObjectSetString(0,DT,OBJPROP_TEXT,StringFormat("BUY %d | SELL %d | RSI M1 %.1f | ATR %.2f",buy,sell,d[0].rsi,atr));
- report+=StringFormat("\nRESULT %s | BUY %d SELL %d\nSupport %.2f Resistance %.2f\n",sig,buy,sell,lo,hi);
- if(bull||bear)report+=StringFormat("Entry %.2f SL %.2f TP1 %.2f TP2 %.2f TP3 %.2f\n",entry,sl,tp1,tp2,tp3);
- report+="Scenario is illustrative only. No orders are sent.";
+ if(!bull && !bear)
+ {
+  int streak=MathMax(BuyStreak,SellStreak);
+  string candidate=bullCandidate?"BUY dalillari mos":bearCandidate?"SELL dalillari mos":"Yo'nalish hali tasdiqlanmadi";
+  ObjectSetString(0,DT,OBJPROP_TEXT,StringFormat("%s | tasdiq %d/%d",candidate,streak,ConfirmedBarsRequired));
+  report+=StringFormat("\nHOLAT: DALIL YIG'ILMOQDA | BUY %d SELL %d | tasdiq %d/%d\n",buy,sell,streak,ConfirmedBarsRequired);
+  report+="Entry/SL/TP hozircha chizilmadi. Keyingi M1 sham yopilganda qayta tekshiriladi.";
+ }
+ else
+ {
+  ObjectSetString(0,DT,OBJPROP_TEXT,StringFormat("%s tasdiqlandi | BUY %d SELL %d",sig,buy,sell));
+  report+=StringFormat("\nTASDIQLANGAN SIGNAL: %s | BUY %d SELL %d\nSupport %.2f Resistance %.2f\n",sig,buy,sell,lo,hi);
+  report+=StringFormat("Entry %.2f SL %.2f TP1 %.2f TP2 %.2f TP3 %.2f\n",entry,sl,tp1,tp2,tp3);
+  report+="Scenario is illustrative only. No orders are sent.";
+ }
+ Comment(report);
  Print(report);LastAnalysis=TimeCurrent();ChartRedraw();
 }
-int OnInit(){Panel();return INIT_SUCCEEDED;}
-void OnDeinit(const int reason){ObjectsDeleteAll(0,P);ObjectDelete(0,BTN);ObjectDelete(0,ST);ObjectDelete(0,DT);}
+int OnInit(){Panel();LastM1Bar=iTime(_Symbol,PERIOD_M1,0);return INIT_SUCCEEDED;}
+void OnDeinit(const int reason){ObjectsDeleteAll(0,P);ObjectDelete(0,BTN);ObjectDelete(0,ST);ObjectDelete(0,DT);Comment(\"\");}
+void OnTick()
+{
+ if(!AutoAnalyzeOnNewM1Bar)return;
+ datetime bar=iTime(_Symbol,PERIOD_M1,0);
+ if(bar>0 && bar!=LastM1Bar)
+ {
+  LastM1Bar=bar;
+  Analyze();
+ }
+}
 void OnChartEvent(const int id,const long &lp,const double &dp,const string &sp)
 {
  if(id==CHARTEVENT_OBJECT_CLICK && sp==BTN){ObjectSetInteger(0,BTN,OBJPROP_STATE,false);Analyze();}
