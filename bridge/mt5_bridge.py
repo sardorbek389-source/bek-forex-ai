@@ -14,7 +14,8 @@ from typing import Annotated
 import MetaTrader5 as mt5
 import pandas as pd
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
+from app.mt5_panel_engine import analyze_mt5_frames
 
 TOKEN = os.environ.get("MT5_BRIDGE_TOKEN", "")
 HOST = os.environ.get("MT5_BRIDGE_HOST", "127.0.0.1")
@@ -67,8 +68,16 @@ def resolve_symbol(symbol: str) -> str:
     normalized = key if "/" in key else (key[:3] + "/" + key[3:] if len(key) == 6 else key)
     actual = SYMBOL_MAP.get(normalized, symbol.strip())
     info = mt5.symbol_info(actual)
+    if info is None and normalized == "XAU/USD":
+        # Brokers commonly suffix Gold symbols (XAUUSDm, XAUUSD., GOLD.pro).
+        available = mt5.symbols_get() or ()
+        candidates = [item.name for item in available
+                      if item.name.upper().startswith("XAUUSD") or "GOLD" in item.name.upper()]
+        if candidates:
+            actual = sorted(candidates, key=lambda name: (name.upper() not in ("XAUUSD", "GOLD"), len(name)))[0]
+            info = mt5.symbol_info(actual)
     if info is None:
-        raise HTTPException(status_code=404, detail=f"Broker symbol not found: {actual}. Set the correct MT5 symbol mapping.")
+        raise HTTPException(status_code=404, detail=f"Broker symbol not found: {actual}. Set the correct MT5_XAU_SYMBOL mapping.")
     if not info.visible and not mt5.symbol_select(actual, True):
         raise HTTPException(status_code=503, detail=f"Could not enable broker symbol: {actual}")
     return actual
@@ -183,6 +192,42 @@ def candles(
         "source": "MetaTrader 5",
         "candles": frame[["datetime", "open", "high", "low", "close", "volume"]].to_dict("records"),
     })
+
+
+
+
+@app.get("/api/panel-analysis", dependencies=[Depends(authorize)])
+def panel_analysis(symbol: str = Query("XAUUSD")):
+    """Run the repository's Python strategy families on live, closed MT5 candles."""
+    ensure_terminal()
+    actual = resolve_symbol(symbol)
+    tf_map = {
+        "1m": mt5.TIMEFRAME_M1,
+        "5m": mt5.TIMEFRAME_M5,
+        "15m": mt5.TIMEFRAME_M15,
+        "1h": mt5.TIMEFRAME_H1,
+        "4h": mt5.TIMEFRAME_H4,
+    }
+    frames = {name: rates_frame(actual, tf, 500) for name, tf in tf_map.items()}
+    tick = mt5.symbol_info_tick(actual)
+    info = mt5.symbol_info(actual)
+    if tick is None or info is None or tick.bid <= 0 or tick.ask <= tick.bid:
+        raise HTTPException(status_code=503, detail="MT5 broker Bid/Ask quote unavailable")
+    quote_data = {
+        "bid": float(tick.bid),
+        "ask": float(tick.ask),
+        "digits": int(info.digits),
+        "timestamp_utc": datetime.fromtimestamp(tick.time, timezone.utc).isoformat(),
+    }
+    try:
+        result = analyze_mt5_frames(frames, quote_data, actual)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    values = [result.direction]
+    for value in (result.entry, result.stop_loss, result.tp1, result.tp2, result.tp3):
+        values.append("0" if value is None else f"{value:.{info.digits}f}")
+    header = "RESULT|" + "|".join(values)
+    return PlainTextResponse(header + "\n" + result.report)
 
 
 if __name__ == "__main__":
