@@ -9,7 +9,10 @@ input bool DrawFVG=true;
 input bool DrawOrderBlock=true;
 input bool DrawScenario=true;
 input bool AutoAnalyzeOnNewM1Bar=true;
-input int ConfirmedBarsRequired=3;\ninput bool UsePythonEngine=true;\ninput string PythonAnalysisURL="http://127.0.0.1:8765/api/panel-analysis?symbol=XAUUSD";\ninput string BridgeToken="CHANGE_ME";
+input int ConfirmedBarsRequired=3;
+input bool UsePythonEngine=true;
+input string PythonAnalysisURL="http://127.0.0.1:8765/api/panel-analysis?symbol=XAUUSD";
+input string BridgeToken="CHANGE_ME";
 input color BuyColor=clrLimeGreen;
 input color SellColor=clrTomato;
 
@@ -128,8 +131,91 @@ void Scenario(bool bull,datetime t,double entry,double target)
   TextAt("SCENARIO_LABEL",end,target,"SCENARIO — kafolat emas",bull?BuyColor:SellColor);
  }
 }
+bool AnalyzeWithPython()
+{
+ if(BridgeToken=="" || BridgeToken=="CHANGE_ME")
+ {
+  ObjectSetString(0,ST,OBJPROP_TEXT,"Bridge token sozlanmagan");
+  Comment("BEK GOLD AI: BridgeToken ni MT5 EA Inputs ichida sozlang.");
+  return false;
+ }
+ char payload[], response[];
+ ArrayResize(payload,0);
+ string response_headers="";
+ string headers="Authorization: Bearer "+BridgeToken+"\r\n";
+ ResetLastError();
+ int code=WebRequest("GET",PythonAnalysisURL,headers,8000,payload,response,response_headers);
+ if(code!=200)
+ {
+  string detail=CharArrayToString(response,0,-1,CP_UTF8);
+  string msg=StringFormat("Python tahlil xatosi | HTTP %d | MT5 error %d | %s",code,GetLastError(),detail);
+  ObjectSetString(0,ST,OBJPROP_TEXT,"PYTHON BRIDGE: ULANISH / DATA XATOSI");
+  ObjectSetString(0,DT,OBJPROP_TEXT,"WebRequest ruxsati, bridge va tokenni tekshiring.");
+  Comment(msg);
+  Print(msg);
+  return false;
+ }
+ string body=CharArrayToString(response,0,-1,CP_UTF8);
+ string rows[]; int rowCount=StringSplit(body,StringGetCharacter("\n",0),rows);
+ if(rowCount<2)
+ {
+  ObjectSetString(0,ST,OBJPROP_TEXT,"Python javobi noto'g'ri");
+  Comment(body);
+  return false;
+ }
+ string fields[]; int fieldCount=StringSplit(rows[0],StringGetCharacter("|",0),fields);
+ if(fieldCount<7 || fields[0]!="RESULT")
+ {
+  ObjectSetString(0,ST,OBJPROP_TEXT,"Python javob formati xato");
+  Comment(body);
+  return false;
+ }
+ string direction=fields[1];
+ double entry=StringToDouble(fields[2]),sl=StringToDouble(fields[3]);
+ double tp1=StringToDouble(fields[4]),tp2=StringToDouble(fields[5]),tp3=StringToDouble(fields[6]);
+ ObjectsDeleteAll(0,P);
+ Panel();
+ MqlRates r[]; ArraySetAsSeries(r,true);
+ int n=CopyRates(_Symbol,_Period,1,MathMax(BarsToScan,80),r);
+ if(n>=30)
+ {
+  double hi=r[1].high,lo=r[1].low;
+  for(int j=1;j<MathMin(SwingLookback+1,n);j++){hi=MathMax(hi,r[j].high);lo=MathMin(lo,r[j].low);}
+  HLine("SUPPORT",lo,clrDodgerBlue,STYLE_DOT,"SUPPORT");
+  HLine("RESISTANCE",hi,clrOrange,STYLE_DOT,"RESISTANCE");
+  DrawExtras(r,direction=="BUY");
+ }
+ if(direction=="BUY" || direction=="SELL")
+ {
+  color sigColor=direction=="BUY"?BuyColor:SellColor;
+  HLine("ENTRY",entry,sigColor,STYLE_SOLID,"ENTRY");
+  HLine("SL",sl,clrRed,STYLE_SOLID,"SL");
+  HLine("TP1",tp1,clrLime,STYLE_DASH,"TP1");
+  HLine("TP2",tp2,clrLimeGreen,STYLE_DASH,"TP2");
+  HLine("TP3",tp3,clrGreen,STYLE_DASH,"TP3");
+  Scenario(direction=="BUY",r[0].time,entry,tp2);
+  ObjectSetString(0,ST,OBJPROP_TEXT,"BEK GOLD AI | "+direction+" | PYTHON 18 FAMILY");
+  ObjectSetInteger(0,ST,OBJPROP_COLOR,sigColor);
+ }
+ else
+ {
+  ObjectSetString(0,ST,OBJPROP_TEXT,"BEK GOLD AI | DALIL YIG'ILMOQDA");
+  ObjectSetInteger(0,ST,OBJPROP_COLOR,clrGold);
+ }
+ string report="";
+ for(int i=1;i<rowCount;i++) report+=rows[i]+"\\n";
+ Comment(report);
+ Print(report);
+ LastAnalysis=TimeCurrent();
+ ChartRedraw();
+ return true;
+}
+
+
+
 void Analyze()
 {
+ if(UsePythonEngine){AnalyzeWithPython();return;}
  if(StringFind(_Symbol,"XAU")<0 && StringFind(_Symbol,"GOLD")<0){ObjectSetString(0,ST,OBJPROP_TEXT,"XAUUSD/Gold chartini oching.");return;}
  ObjectSetString(0,ST,OBJPROP_TEXT,"Tahlil qilinmoqda...");ChartRedraw();
  ENUM_TIMEFRAMES p[5]={PERIOD_M1,PERIOD_M5,PERIOD_M15,PERIOD_H1,PERIOD_H4};
@@ -214,84 +300,3 @@ void OnChartEvent(const int id,const long &lp,const double &dp,const string &sp)
 {
  if(id==CHARTEVENT_OBJECT_CLICK && sp==BTN){ObjectSetInteger(0,BTN,OBJPROP_STATE,false);Analyze();}
 }
-bool AnalyzeWithPython()
-{
- if(BridgeToken=="" || BridgeToken=="CHANGE_ME")
- {
-  ObjectSetString(0,ST,OBJPROP_TEXT,"Bridge token sozlanmagan");
-  Comment("BEK GOLD AI: BridgeToken ni MT5 EA Inputs ichida sozlang.");
-  return false;
- }
- char payload[], response[];
- ArrayResize(payload,0);
- string response_headers="";
- string headers="Authorization: Bearer "+BridgeToken+"\\r\\n";
- ResetLastError();
- int code=WebRequest("GET",PythonAnalysisURL,headers,8000,payload,response,response_headers);
- if(code!=200)
- {
-  string detail=CharArrayToString(response,0,-1,CP_UTF8);
-  string msg=StringFormat("Python tahlil xatosi | HTTP %d | MT5 error %d | %s",code,GetLastError(),detail);
-  ObjectSetString(0,ST,OBJPROP_TEXT,"PYTHON BRIDGE: ULANISH / DATA XATOSI");
-  ObjectSetString(0,DT,OBJPROP_TEXT,"WebRequest ruxsati, bridge va tokenni tekshiring.");
-  Comment(msg);
-  Print(msg);
-  return false;
- }
- string body=CharArrayToString(response,0,-1,CP_UTF8);
- string rows[]; int rowCount=StringSplit(body,StringGetCharacter("\\n",0),rows);
- if(rowCount<2)
- {
-  ObjectSetString(0,ST,OBJPROP_TEXT,"Python javobi noto'g'ri");
-  Comment(body);
-  return false;
- }
- string fields[]; int fieldCount=StringSplit(rows[0],StringGetCharacter("|",0),fields);
- if(fieldCount<7 || fields[0]!="RESULT")
- {
-  ObjectSetString(0,ST,OBJPROP_TEXT,"Python javob formati xato");
-  Comment(body);
-  return false;
- }
- string direction=fields[1];
- double entry=StringToDouble(fields[2]),sl=StringToDouble(fields[3]);
- double tp1=StringToDouble(fields[4]),tp2=StringToDouble(fields[5]),tp3=StringToDouble(fields[6]);
- ObjectsDeleteAll(0,P);
- Panel();
- MqlRates r[]; ArraySetAsSeries(r,true);
- int n=CopyRates(_Symbol,_Period,1,MathMax(BarsToScan,80),r);
- if(n>=30)
- {
-  double hi=r[1].high,lo=r[1].low;
-  for(int j=1;j<MathMin(SwingLookback+1,n);j++){hi=MathMax(hi,r[j].high);lo=MathMin(lo,r[j].low);}
-  HLine("SUPPORT",lo,clrDodgerBlue,STYLE_DOT,"SUPPORT");
-  HLine("RESISTANCE",hi,clrOrange,STYLE_DOT,"RESISTANCE");
-  DrawExtras(r,direction=="BUY");
- }
- if(direction=="BUY" || direction=="SELL")
- {
-  color sigColor=direction=="BUY"?BuyColor:SellColor;
-  HLine("ENTRY",entry,sigColor,STYLE_SOLID,"ENTRY");
-  HLine("SL",sl,clrRed,STYLE_SOLID,"SL");
-  HLine("TP1",tp1,clrLime,STYLE_DASH,"TP1");
-  HLine("TP2",tp2,clrLimeGreen,STYLE_DASH,"TP2");
-  HLine("TP3",tp3,clrGreen,STYLE_DASH,"TP3");
-  Scenario(direction=="BUY",r[0].time,entry,tp2);
-  ObjectSetString(0,ST,OBJPROP_TEXT,"BEK GOLD AI | "+direction+" | PYTHON 18 FAMILY");
-  ObjectSetInteger(0,ST,OBJPROP_COLOR,sigColor);
- }
- else
- {
-  ObjectSetString(0,ST,OBJPROP_TEXT,"BEK GOLD AI | DALIL YIG'ILMOQDA");
-  ObjectSetInteger(0,ST,OBJPROP_COLOR,clrGold);
- }
- string report="";
- for(int i=1;i<rowCount;i++) report+=rows[i]+"\\n";
- Comment(report);
- Print(report);
- LastAnalysis=TimeCurrent();
- ChartRedraw();
- return true;
-}
-
-
