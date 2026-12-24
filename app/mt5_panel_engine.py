@@ -66,8 +66,9 @@ def analyze_mt5_frames(frames: dict[str, pd.DataFrame], quote: dict, symbol: str
     if bid <= 0 or ask <= bid or spread > 0.60:
         raise ValueError(f"Broker quote/spread yaroqsiz: spread={spread:.3f}; signal bloklandi.")
     quote_time = pd.to_datetime(quote.get("timestamp_utc"), utc=True, errors="coerce")
-    if pd.isna(quote_time) or (pd.Timestamp.now(tz="UTC") - quote_time).total_seconds() > 30:
-        raise ValueError("Broker Bid/Ask quote eskirgan; signal bloklandi.")
+    quote_age = (pd.Timestamp.now(tz="UTC") - quote_time).total_seconds() if not pd.isna(quote_time) else float("inf")
+    if pd.isna(quote_time) or quote_age < -5 or quote_age > 30:
+        raise ValueError("Broker Bid/Ask quote eskirgan yoki vaqt belgisi noto'g'ri; signal bloklandi.")
 
     m1 = advanced["1m"]
     votes = m1["votes"]
