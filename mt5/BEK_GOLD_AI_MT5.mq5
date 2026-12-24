@@ -324,7 +324,7 @@ void Analyze()
  Print(report);LastAnalysis=TimeCurrent();ChartRedraw();
 }
 int OnInit(){Panel();LastM1Bar=iTime(_Symbol,PERIOD_M1,0);return INIT_SUCCEEDED;}
-void OnDeinit(const int reason){ObjectsDeleteAll(0,P);ObjectDelete(0,BTN);ObjectDelete(0,ST);ObjectDelete(0,DT);Comment(\"\");}
+void OnDeinit(const int reason){ObjectsDeleteAll(0,P);ObjectDelete(0,BTN);ObjectDelete(0,ST);ObjectDelete(0,DT);Comment("");}
 void OnTick()
 {
  if(!AutoAnalyzeOnNewM1Bar)return;
