@@ -193,7 +193,7 @@ bool AnalyzeWithPython()
   HLine("TP1",tp1,clrLime,STYLE_DASH,"TP1");
   HLine("TP2",tp2,clrLimeGreen,STYLE_DASH,"TP2");
   HLine("TP3",tp3,clrGreen,STYLE_DASH,"TP3");
-  Scenario(direction=="BUY",r[0].time,entry,tp2);
+  if(n>=30) Scenario(direction=="BUY",r[0].time,entry,tp2);
   ObjectSetString(0,ST,OBJPROP_TEXT,"BEK GOLD AI | "+direction+" | PYTHON 18 FAMILY");
   ObjectSetInteger(0,ST,OBJPROP_COLOR,sigColor);
  }
@@ -203,7 +203,7 @@ bool AnalyzeWithPython()
   ObjectSetInteger(0,ST,OBJPROP_COLOR,clrGold);
  }
  string report="";
- for(int i=1;i<rowCount;i++) report+=rows[i]+"\\n";
+ for(int i=1;i<rowCount;i++) report+=rows[i]+"\n";
  Comment(report);
  Print(report);
  LastAnalysis=TimeCurrent();
@@ -215,6 +215,7 @@ bool AnalyzeWithPython()
 
 void Analyze()
 {
+ if(StringFind(_Symbol,"XAU")<0 && StringFind(_Symbol,"GOLD")<0){ObjectSetString(0,ST,OBJPROP_TEXT,"XAUUSD/Gold chartini oching.");return;}
  if(UsePythonEngine){AnalyzeWithPython();return;}
  if(StringFind(_Symbol,"XAU")<0 && StringFind(_Symbol,"GOLD")<0){ObjectSetString(0,ST,OBJPROP_TEXT,"XAUUSD/Gold chartini oching.");return;}
  ObjectSetString(0,ST,OBJPROP_TEXT,"Tahlil qilinmoqda...");ChartRedraw();
