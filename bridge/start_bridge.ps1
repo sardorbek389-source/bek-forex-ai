@@ -18,6 +18,8 @@ try {
 }
 
 $python = (Get-Command python).Source
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$env:PYTHONPATH = $repoRoot
 & $python -m pip install --upgrade pip
 & $python -m pip install -r (Join-Path $PSScriptRoot "requirements-windows.txt")
 
