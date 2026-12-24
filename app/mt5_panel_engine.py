@@ -149,8 +149,10 @@ def analyze_mt5_frames(frames: dict[str, pd.DataFrame], quote: dict, symbol: str
     for tf in TIMEFRAMES:
         b, a = base[tf], advanced[tf]
         lines.append(f"{MT5_TIMEFRAMES[tf]}: {b['direction']} | score {b['score']} | RSI {b['rsi']:.1f} | ADX {b['adx']:.1f} | BUY {a['buy_families']} / SELL {a['sell_families']}")
-        for name, reason in a["reasons"].items():
-            lines.append(f"  {name}: {reason}")
+        for name, vote in a["votes"].items():
+            label = "BUY" if vote > 0 else "SELL" if vote < 0 else "NEUTRAL"
+            reason = a["reasons"].get(name, "hozircha yo'nalishli tasdiq yo'q")
+            lines.append(f"  {name}: {label} | {reason}")
     if blockers:
         lines.append("KIRISHGA YETISHMAYOTGAN DALILLAR:")
         lines.extend(f"- {item}" for item in blockers)
