@@ -7,7 +7,7 @@ The advanced engine evaluates independent strategy families including trend, mom
 
 ## Windows setup
 1. Install 64-bit Python 3.11+ and MetaTrader 5 desktop. Log in to the broker and open the XAUUSD/Gold symbol.
-2. From the repository folder, run PowerShell: `Set-ExecutionPolicy -Scope Process Bypass`, then `.ridge\start_bridge.ps1`.
+2. From the repository folder, run PowerShell: `Set-ExecutionPolicy -Scope Process Bypass`, then `.\bridge\start_bridge.ps1.
 3. Enter a strong private `MT5_BRIDGE_TOKEN` when prompted. The script saves it locally to `%APPDATA%\\BEK_GOLD_AI\\mt5_bridge_token.txt` so you can copy it into EA Inputs. Keep the terminal window open. The bridge binds only to `127.0.0.1:8765`.
 4. In MT5, open Tools -> Options -> Expert Advisors and enable WebRequest for URL `http://127.0.0.1:8765`.
 5. Compile `mt5/BEK_GOLD_AI_MT5.mq5` in MetaEditor (F7). Attach it to the broker's Gold chart.
