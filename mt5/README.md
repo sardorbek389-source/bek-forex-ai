@@ -1,25 +1,28 @@
 # BEK GOLD AI — MT5 chart assistant
 
-## Install
-1. MT5: File -> Open Data Folder.
-2. Open MQL5 -> Experts.
-3. Copy BEK_GOLD_AI_MT5.mq5 into Experts.
-4. Open MetaEditor (F4), open the file, compile (F7).
-5. In MT5 Navigator, right-click Expert Advisors -> Refresh.
-6. Open your broker's Gold chart (XAUUSD, XAUUSDm, GOLD, etc.).
-7. Drag BEK_GOLD_AI_MT5 onto the chart and press TAHLIL QILISH.
+## Architecture
+The chart panel is an analysis-only MT5 Expert Advisor. It reads broker candles and Bid/Ask from the logged-in MT5 terminal through a local, authenticated Python bridge. The bridge calls the repository's existing `app/advanced_strategies.py` and `app/analysis_engine.py` on M1, M5, M15, H1 and H4 closed candles.
 
-## Prototype scope
-- Manual **TAHLIL QILISH** button plus automatic re-analysis on every newly opened M1 candle (which means the previous M1 candle has closed); no automated orders.
-- Reads closed M1/M5/M15/H1/H4 candles.
-- EMA/RSI/candle/range vote baseline.
-- Draws support/resistance, Fibonacci, heuristic FVG/Order Block, Entry/SL/TP1-TP3 when strict alignment exists, and a dashed scenario.
-- It accumulates consecutive M1 confirmations for a candidate direction (3 by default). Until confirmation, the panel reports that evidence is being collected and does not draw Entry/SL/TP levels.
-- If higher timeframes disagree or candle history is missing, it keeps monitoring and explains that confirmation/data is not ready rather than presenting a trade entry.
+The advanced engine evaluates independent strategy families including trend, momentum, ADX/DMI, price action, SMC/ICT OHLC proxies (BOS, sweeps, FVG and OB), market structure, chart patterns, harmonic swing ratios, volatility, mean reversion, Fibonacci, Wyckoff proxies, volume-profile proxy, regression, Donchian, Ichimoku, Stochastic, CCI and session range. It reports each active family's evidence. It does not pretend to have exchange footprint/CVD, true order-book liquidity, DXY/yields, futures open interest, live news, or trained ML models when those feeds/models are not configured.
 
-## Important
-This is the MT5-native panel and drawing prototype. It is not yet connected to the Python multi-strategy engine or independent AI reviewer in app/. The FVG/OB detection is a simplified price-action proxy, not verified institutional order-flow data. The dashed line is a scenario illustration, not a guaranteed prediction. Backtest and paper-trade before any live use.
+## Windows setup
+1. Install 64-bit Python 3.11+ and MetaTrader 5 desktop. Log in to the broker and open the XAUUSD/Gold symbol.
+2. From the repository folder, run PowerShell: `Set-ExecutionPolicy -Scope Process Bypass`, then `.ridge\start_bridge.ps1`.
+3. Enter a strong private `MT5_BRIDGE_TOKEN` when prompted. Keep the terminal window open. The bridge binds only to `127.0.0.1:8765`.
+4. In MT5, open Tools -> Options -> Expert Advisors and enable WebRequest for URL `http://127.0.0.1:8765`.
+5. Compile `mt5/BEK_GOLD_AI_MT5.mq5` in MetaEditor (F7). Attach it to the broker's Gold chart.
+6. In the EA Inputs, set `BridgeToken` to the same token entered in PowerShell. Keep `UsePythonEngine=true`.
+7. Press **TAHLIL QILISH**. The EA also requests a fresh Python analysis when each new M1 candle opens.
 
+Do not expose port 8765 directly to the public internet. The bridge is local to the Windows machine and uses a bearer token. If a remote tunnel is ever used, it must be authenticated and HTTPS-protected.
 
-## Continuous monitoring
-`AutoAnalyzeOnNewM1Bar` defaults to `true`. Keep MT5 running and connected to the broker; the EA checks when a new M1 candle begins, then analyzes the newly closed candle and the five timeframe snapshots. `ConfirmedBarsRequired` defaults to 3 consecutive aligned M1 checks before a BUY/SELL plan is drawn. This is a simple persistence filter in the prototype, not a statistical guarantee. The current chart button still allows an immediate manual scan.
+## Panel behavior
+- The EA requests 500 closed candles for each of M1/M5/M15/H1/H4 plus a live broker Bid/Ask quote.
+- The Python adapter rejects missing/stale candle histories, stale quotes and excessive spread.
+- It evaluates all supported deterministic strategy families on all five timeframes; the M1 independent family votes are the primary setup trigger, while 15m and 1h/4h are conflict filters.
+- Entry/SL/TP1/TP2/TP3 are drawn only when the deterministic direction, candle, EMA, ADX, RSI, higher-timeframe and volatility gates pass. Otherwise the report states the exact missing evidence and continues monitoring.
+- Support/resistance, local Fibonacci, heuristic FVG/OB zones and a dashed scenario illustration are chart annotations. Scenario lines are not forecasts or guarantees.
+- No order placement, modification, closing, `OrderSend` or `CTrade` execution is implemented.
+
+## Verification status
+Python unit tests should be run on the branch before use. MetaEditor compilation and a broker demo-terminal test are still required; neither is claimed as completed by the source changes alone. Do not attach to a live account until those checks and demo forward testing are complete.
