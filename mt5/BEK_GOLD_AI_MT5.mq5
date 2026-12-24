@@ -47,7 +47,7 @@ double BufferValue(int handle,int shift=1)
 }
 double EMA(ENUM_TIMEFRAMES tf,int period){return BufferValue(iMA(_Symbol,tf,period,0,MODE_EMA,PRICE_CLOSE));}
 double RSI(ENUM_TIMEFRAMES tf){return BufferValue(iRSI(_Symbol,tf,14,PRICE_CLOSE));}
-double ATR(ENUM_TIMEFRAMES tf){return BufferValue(iATR(_Symbol,tf,14,PRICE_CLOSE));}
+double ATR(ENUM_TIMEFRAMES tf){return BufferValue(iATR(_Symbol,tf,14));}
 string TFName(ENUM_TIMEFRAMES tf)
 {
  if(tf==PERIOD_M1)return "M1"; if(tf==PERIOD_M5)return "M5"; if(tf==PERIOD_M15)return "M15";
