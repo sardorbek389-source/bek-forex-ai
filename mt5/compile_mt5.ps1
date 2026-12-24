@@ -26,7 +26,7 @@ Copy-Item -LiteralPath $source -Destination $target -Force
 
 Write-Host "MetaEditor compile: $target" -ForegroundColor Cyan
 $process = Start-Process -FilePath $MetaEditorPath -ArgumentList @("/compile:`"$target`"", "/log") -Wait -PassThru
-$logPath = "$target.log"
+$logPath = [System.IO.Path]::ChangeExtension($target, ".log")
 
 if (-not (Test-Path -LiteralPath $logPath -PathType Leaf)) {
     throw "MetaEditor log yaratmadi. MetaEditor ochilib xatoni ko'rsatgan bo'lishi mumkin."
