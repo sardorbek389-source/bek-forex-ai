@@ -173,7 +173,7 @@ bool AnalyzeWithPython()
   return false;
  }
  string candidateDirection=fields[1];
- datetime evidenceBar=iTime(_Symbol,PERIOD_M1,0);
+ datetime evidenceBar=iTime(_Symbol,PERIOD_M1,1); // count each distinct CLOSED M1 candle once
  if(evidenceBar>0 && evidenceBar!=LastEvidenceBar)
  {
   LastEvidenceBar=evidenceBar;
