@@ -98,7 +98,7 @@ void TextAt(string key,datetime t,double p,string s,color c)
  string n=P+key;ObjectDelete(0,n);if(!ObjectCreate(0,n,OBJ_TEXT,0,t,p))return;
  ObjectSetString(0,n,OBJPROP_TEXT,s);ObjectSetInteger(0,n,OBJPROP_COLOR,c);ObjectSetInteger(0,n,OBJPROP_FONTSIZE,9);
 }
-void DrawExtras(MqlRates &r[],bool bull)
+void DrawExtras(MqlRates &r[],bool bull,bool drawOB=true)
 {
  int n=ArraySize(r); if(n<10)return;
  datetime future=TimeCurrent()+PeriodSeconds(_Period)*30;
@@ -107,7 +107,7 @@ void DrawExtras(MqlRates &r[],bool bull)
   if(r[0].low>r[2].high)Zone("FVG",r[2].time,future,r[0].low,r[2].high,clrDarkSeaGreen,"Bullish FVG heuristic");
   else if(r[0].high<r[2].low)Zone("FVG",r[2].time,future,r[2].low,r[0].high,clrIndianRed,"Bearish FVG heuristic");
  }
- if(DrawOrderBlock)
+ if(DrawOrderBlock && drawOB)
  {
   for(int i=1;i<MathMin(9,n-1);i++)
   {
@@ -149,6 +149,8 @@ bool AnalyzeWithPython()
  {
   string detail=CharArrayToString(response,0,-1,CP_UTF8);
   string msg=StringFormat("Python tahlil xatosi | HTTP %d | MT5 error %d | %s",code,GetLastError(),detail);
+  ObjectsDeleteAll(0,P);
+  Panel();
   ObjectSetString(0,ST,OBJPROP_TEXT,"PYTHON BRIDGE: ULANISH / DATA XATOSI");
   ObjectSetString(0,DT,OBJPROP_TEXT,"WebRequest ruxsati, bridge va tokenni tekshiring.");
   Comment(msg);
@@ -183,7 +185,16 @@ bool AnalyzeWithPython()
   for(int j=1;j<MathMin(SwingLookback+1,n);j++){hi=MathMax(hi,r[j].high);lo=MathMin(lo,r[j].low);}
   HLine("SUPPORT",lo,clrDodgerBlue,STYLE_DOT,"SUPPORT");
   HLine("RESISTANCE",hi,clrOrange,STYLE_DOT,"RESISTANCE");
-  DrawExtras(r,direction=="BUY");
+  DrawExtras(r,direction=="BUY",direction=="BUY" || direction=="SELL");
+  if(DrawFibonacci)
+  {
+   double top=r[0].high,bottom=r[0].low;
+   for(int j=1;j<MathMin(60,n);j++){top=MathMax(top,r[j].high);bottom=MathMin(bottom,r[j].low);}
+   double span=top-bottom;
+   HLine("FIB382",top-span*.382,clrSlateBlue,STYLE_DASH,"FIB 38.2");
+   HLine("FIB500",top-span*.5,clrSlateBlue,STYLE_DASH,"FIB 50");
+   HLine("FIB618",top-span*.618,clrSlateBlue,STYLE_DASH,"FIB 61.8");
+  }
  }
  if(direction=="BUY" || direction=="SELL")
  {
@@ -195,12 +206,14 @@ bool AnalyzeWithPython()
   HLine("TP3",tp3,clrGreen,STYLE_DASH,"TP3");
   if(n>=30) Scenario(direction=="BUY",r[0].time,entry,tp2);
   ObjectSetString(0,ST,OBJPROP_TEXT,"BEK GOLD AI | "+direction+" | PYTHON 18 FAMILY");
+  ObjectSetString(0,DT,OBJPROP_TEXT,"M1/M5/M15/H1/H4 | Python tasdiqladi");
   ObjectSetInteger(0,ST,OBJPROP_COLOR,sigColor);
  }
  else
  {
   ObjectSetString(0,ST,OBJPROP_TEXT,"BEK GOLD AI | DALIL YIG'ILMOQDA");
   ObjectSetInteger(0,ST,OBJPROP_COLOR,clrGold);
+  ObjectSetString(0,DT,OBJPROP_TEXT,"Strategiya dalillari va entry filtrlari tekshirilmoqda");
  }
  string report="";
  for(int i=1;i<rowCount;i++) report+=rows[i]+"\n";
