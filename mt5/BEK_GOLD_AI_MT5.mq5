@@ -228,11 +228,18 @@ bool AnalyzeWithPython()
   ObjectSetString(0,DT,OBJPROP_TEXT,StringFormat("Tasdiq %d/%d | Python strategiyalari",streak,ConfirmedBarsRequired));
  }
  string report="";
- for(int i=1;i<rowCount;i++) report+=rows[i]+"\n";
+ for(int i=1;i<rowCount;i++)
+ {
+  if(direction=="WAIT" && StringFind(rows[i],"ENTRY ",0)==0) continue;
+  report+=rows[i]+"\n";
+ }
  if(candidateDirection=="BUY" || candidateDirection=="SELL")
  {
   if(direction=="WAIT")
+  {
+   StringReplace(report,"YAKUNIY HOLAT: "+candidateDirection,"NOMZOD: "+candidateDirection+" | dalil yig'ilmoqda");
    report="DALIL YIG'ILMOQDA | "+candidateDirection+" tasdiq "+IntegerToString(MathMax(BuyStreak,SellStreak))+"/"+IntegerToString(ConfirmedBarsRequired)+"\n"+report;
+  }
   else
    report="SIGNAL TASDIQLANDI | "+candidateDirection+"\n"+report;
  }
