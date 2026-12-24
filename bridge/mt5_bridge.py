@@ -68,8 +68,16 @@ def resolve_symbol(symbol: str) -> str:
     normalized = key if "/" in key else (key[:3] + "/" + key[3:] if len(key) == 6 else key)
     actual = SYMBOL_MAP.get(normalized, symbol.strip())
     info = mt5.symbol_info(actual)
+    if info is None and normalized == "XAU/USD":
+        # Brokers commonly suffix Gold symbols (XAUUSDm, XAUUSD., GOLD.pro).
+        available = mt5.symbols_get() or ()
+        candidates = [item.name for item in available
+                      if item.name.upper().startswith("XAUUSD") or "GOLD" in item.name.upper()]
+        if candidates:
+            actual = sorted(candidates, key=lambda name: (name.upper() not in ("XAUUSD", "GOLD"), len(name)))[0]
+            info = mt5.symbol_info(actual)
     if info is None:
-        raise HTTPException(status_code=404, detail=f"Broker symbol not found: {actual}. Set the correct MT5 symbol mapping.")
+        raise HTTPException(status_code=404, detail=f"Broker symbol not found: {actual}. Set the correct MT5_XAU_SYMBOL mapping.")
     if not info.visible and not mt5.symbol_select(actual, True):
         raise HTTPException(status_code=503, detail=f"Could not enable broker symbol: {actual}")
     return actual
