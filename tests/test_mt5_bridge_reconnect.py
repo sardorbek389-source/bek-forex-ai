@@ -74,7 +74,7 @@ def test_mt5_bridge_does_not_retry_auth_or_symbol_errors(monkeypatch):
         lambda **kwargs: original_client(transport=transport, **kwargs),
     )
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(MarketDataError, match="401 Unauthorized"):
         asyncio.run(_client()._bridge_get("/health"))
 
     assert calls["count"] == 1
