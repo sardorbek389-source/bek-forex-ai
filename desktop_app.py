@@ -302,6 +302,12 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(250, self.start_scan)
 
     def closeEvent(self, event):
+        # Remove the last published trade levels when the desktop app exits.
+        try:
+            from desktop.mt5_chart_publisher import publish_signal
+            publish_signal(self.symbol.currentText(), "NO TRADE")
+        except Exception:
+            pass
         if self.watch:
             self.watch.stop()
             self.watch.wait(6000)
