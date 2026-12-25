@@ -34,6 +34,23 @@ jobs:
       - name: Build Setup.exe
         run: |
           iscc desktop/installer.iss
+      - name: Windows Defender scan
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command Start-MpScan -ErrorAction SilentlyContinue)) {
+            throw "Microsoft Defender cmdlets are unavailable; refusing to publish an unscanned installer."
+          }
+          Update-MpSignature
+          Start-MpScan -ScanType CustomScan -ScanPath "$PWD\dist-installer\BEK-FOREX-AI-Setup.exe"
+          $detections = Get-MpThreatDetection | Where-Object {
+            $_.Resources -match "BEK-FOREX-AI-Setup.exe"
+          }
+          if ($detections) {
+            $detections | Format-List | Out-String | Write-Host
+            throw "Microsoft Defender reported a detection in the installer."
+          }
+          Write-Host "Microsoft Defender scan completed; no installer-specific detections reported."
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
