@@ -1,5 +1,5 @@
 #define MyAppName "BEK FOREX AI"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "BEK FOREX AI"
 #define MyAppExeName "BEK FOREX AI.exe"
 
@@ -30,6 +30,7 @@ Name: "{autodesktop}\BEK FOREX AI"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"
+Name: "startupapp"; Description: "Start BEK FOREX AI automatically when Windows starts"; GroupDescription: "Automatic startup:"; Flags: unchecked
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch BEK FOREX AI"; Flags: postinstall nowait skipifsilent
