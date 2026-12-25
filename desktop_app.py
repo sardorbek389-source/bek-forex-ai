@@ -58,6 +58,59 @@ class ScanWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class CandleWatchWorker(QThread):
+    """Poll the broker's closed M1 candles and emit once per new candle."""
+    candle_closed = Signal(str)
+    status = Signal(str)
+
+    def __init__(self, token: str, symbol: str = "XAU/USD", poll_seconds: int = 5):
+        super().__init__()
+        self.token = token
+        self.symbol = symbol
+        self.poll_seconds = poll_seconds
+        self._stop_event = threading.Event()
+        self._symbol_lock = threading.Lock()
+
+    def set_symbol(self, symbol: str):
+        with self._symbol_lock:
+            if symbol != self.symbol:
+                self.symbol = symbol
+
+    def stop(self):
+        self._stop_event.set()
+
+    def run(self):
+        import httpx
+
+        last_seen = None
+        last_error = None
+        while not self._stop_event.is_set():
+            with self._symbol_lock:
+                symbol = self.symbol
+            try:
+                response = httpx.get(
+                    "http://127.0.0.1:8765/api/candles",
+                    params={"symbol": symbol, "timeframe": "1m", "limit": 50},
+                    headers={"Authorization": f"Bearer {self.token}"},
+                    timeout=4.0,
+                )
+                response.raise_for_status()
+                candles = response.json().get("candles", [])
+                if not candles:
+                    raise RuntimeError("MT5 yopilgan M1 shamlarni qaytarmadi.")
+                stamp = str(candles[-1].get("datetime", ""))
+                if stamp and stamp != last_seen:
+                    last_seen = stamp
+                    self.candle_closed.emit(stamp)
+                last_error = None
+            except Exception as exc:
+                message = str(exc)
+                if message != last_error:
+                    self.status.emit(f"MT5 M1 kuzatuvi: {message}")
+                    last_error = message
+            self._stop_event.wait(self.poll_seconds)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -70,10 +123,12 @@ class MainWindow(QMainWindow):
         self.worker = None
         self._build_ui()
         self._start_bridge()
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.start_scan)
-        self.timer.start(60_000)
-        QTimer.singleShot(2500, self.start_scan)
+        self._pending_candle_scan = False
+        self.watch = CandleWatchWorker(self.token, self.symbol.currentText(), poll_seconds=5)
+        self.watch.candle_closed.connect(self.on_new_candle)
+        self.watch.status.connect(self.on_watch_status)
+        self.symbol.currentTextChanged.connect(self.watch.set_symbol)
+        self.watch.start()
 
     def _build_ui(self):
         self.setStyleSheet("""
@@ -164,8 +219,19 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.connection.setText(f"MT5 bridge xatosi: {exc}")
 
+    def on_watch_status(self, message):
+        self.connection.setText(message)
+
+    def on_new_candle(self, stamp):
+        self.connection.setText(f"MT5 ulandi • yangi yopilgan M1 sham: {stamp}")
+        if self.worker and self.worker.isRunning():
+            self._pending_candle_scan = True
+            return
+        self.start_scan()
+
     def start_scan(self):
         if self.worker and self.worker.isRunning():
+            self._pending_candle_scan = True
             return
         self.scan_button.setEnabled(False)
         self.scan_button.setText("TAHLIL…")
@@ -196,6 +262,9 @@ class MainWindow(QMainWindow):
             pixmap = QPixmap()
             pixmap.loadFromData(image, "PNG")
             self.chart.setPixmap(pixmap.scaled(self.chart.size(), __import__("PySide6").QtCore.Qt.AspectRatioMode.KeepAspectRatio, __import__("PySide6").QtCore.Qt.TransformationMode.SmoothTransformation))
+        if self._pending_candle_scan:
+            self._pending_candle_scan = False
+            QTimer.singleShot(250, self.start_scan)
 
     def on_error(self, error):
         self.scan_button.setEnabled(True)
@@ -211,10 +280,14 @@ class MainWindow(QMainWindow):
             publish_signal(self.symbol.currentText(), "NO TRADE")
         except Exception:
             pass
+        if self._pending_candle_scan:
+            self._pending_candle_scan = False
+            QTimer.singleShot(250, self.start_scan)
 
     def closeEvent(self, event):
-        if self.timer:
-            self.timer.stop()
+        if self.watch:
+            self.watch.stop()
+            self.watch.wait(6000)
         if self.bridge_server:
             self.bridge_server.should_exit = True
         if self.bridge_thread:
