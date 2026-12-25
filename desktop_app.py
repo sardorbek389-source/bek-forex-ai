@@ -179,6 +179,11 @@ class MainWindow(QMainWindow):
         self.scan_button.setEnabled(True)
         self.scan_button.setText("TAHLIL QILISH")
         self.report.setPlainText(message)
+        try:
+            from desktop.mt5_chart_publisher import publish_signal
+            publish_signal(self.symbol.currentText(), message)
+        except Exception as exc:
+            self.connection.setText(f"MT5 overlay fayliga yozilmadi: {exc}")
         upper = message.upper()
         self.signal.setText("BUY" if "🟢 BUY" in message or "BUY —" in upper else "SELL" if "🔴 SELL" in message or "SELL —" in upper else "NO TRADE")
         self.signal.setStyleSheet("font-size:20px;font-weight:800;color:#35d49a;" if self.signal.text()=="BUY" else "font-size:20px;font-weight:800;color:#ff6b78;" if self.signal.text()=="SELL" else "font-size:20px;font-weight:800;color:#e7eef7;")
@@ -200,6 +205,12 @@ class MainWindow(QMainWindow):
         self.risk.setText("—")
         self.confluence.setText("—")
         self.report.setPlainText("Tahlil bajarilmadi. Signal chiqarilmadi.\n\n" + error + "\n\nMT5 terminal ochiq, broker hisobiga ulangan va XAUUSD Market Watch ichida mavjudligini tekshiring.")
+
+        try:
+            from desktop.mt5_chart_publisher import publish_signal
+            publish_signal(self.symbol.currentText(), "NO TRADE")
+        except Exception:
+            pass
 
     def closeEvent(self, event):
         if self.timer:
