@@ -344,10 +344,14 @@ class Scanner:
 
         ai_review = None
         if direction in ("BUY", "SELL"):
-            # No AI key/reviewer or API failure means fail-closed: never fabricate approval.
-            if self.reviewer is None:
+            # Desktop mode may explicitly use deterministic-only screening.
+            # Cloud/bot deployments keep the safe default: independent AI review required.
+            if self.reviewer is None and getattr(self.settings, "require_ai_review", True):
                 direction = "WAIT"
                 reason += " Mustaqil AI tekshiruvi sozlanmagan; xavfsizlik uchun signal bloklandi."
+            elif self.reviewer is None:
+                ai_review = {"approved": True, "quality": "deterministic-only",
+                             "rationale": "Local deterministic strategy/risk checks only; no external AI review."}
             else:
                 review_evidence = {
                     "symbol": symbol, "direction": direction, "entry_timeframe": horizon,
