@@ -25,13 +25,13 @@ jobs:
           pip install -r requirements-desktop.txt
       - name: Compile Python sources
         run: |
-          python -m compileall -q app bridge desktop_app.py
+          python -m compileall -q app bridge desktop desktop_app.py
       - name: Run automated tests
         run: |
           python -m pytest -q
       - name: Build desktop application
         run: |
-          pyinstaller --noconfirm --clean --windowed --name "BEK FOREX AI" --collect-all MetaTrader5 --collect-all PySide6 --hidden-import bridge.mt5_bridge --hidden-import app.scanner desktop_app.py
+          pyinstaller --noconfirm --clean --windowed --name "BEK FOREX AI" --collect-all MetaTrader5 --collect-all PySide6 --hidden-import bridge.mt5_bridge --hidden-import app.scanner --hidden-import desktop.mt5_chart_publisher desktop_app.py
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
       - name: Build Setup.exe
