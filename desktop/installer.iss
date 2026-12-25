@@ -21,6 +21,8 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Files]
 Source: "..\dist\BEK FOREX AI\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\mt5\BEK_FOREX_AI_Overlay.mq5"; DestDir: "{app}\MT5 Integration"; Flags: ignoreversion
+Source: "..\mt5\README.md"; DestDir: "{app}\MT5 Integration"; DestName: "README.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\BEK FOREX AI"; Filename: "{app}\{#MyAppExeName}"
