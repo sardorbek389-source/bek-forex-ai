@@ -111,6 +111,9 @@ void RefreshOverlay()
 
 int OnInit()
 {
+   // Reserve chart space to the right so labels do not cover live candles.
+   ChartSetInteger(0, CHART_SHIFT, true);
+   ChartSetDouble(0, CHART_SHIFT_SIZE, 20.0);
    EventSetTimer(1);
    RefreshOverlay();
    return INIT_SUCCEEDED;
