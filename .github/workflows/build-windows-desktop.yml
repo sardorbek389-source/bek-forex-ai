@@ -38,19 +38,28 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          if (-not (Get-Command Start-MpScan -ErrorAction SilentlyContinue)) {
-            throw "Microsoft Defender cmdlets are unavailable; refusing to publish an unscanned installer."
+          $installer = (Resolve-Path "dist-installer\BEK-FOREX-AI-Setup.exe").Path
+          $mpCmd = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+          if (-not (Test-Path $mpCmd)) {
+            $mpCmd = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Filter MpCmdRun.exe -Recurse -ErrorAction SilentlyContinue |
+              Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $mpCmd -or -not (Test-Path $mpCmd)) {
+            throw "Microsoft Defender command-line scanner is unavailable; refusing to publish an unscanned installer."
           }
           Update-MpSignature
-          Start-MpScan -ScanType CustomScan -ScanPath "$PWD\dist-installer\BEK-FOREX-AI-Setup.exe"
+          & $mpCmd -Scan -ScanType 3 -File "$installer"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Microsoft Defender scan failed with exit code $LASTEXITCODE."
+          }
           $detections = Get-MpThreatDetection | Where-Object {
-            $_.Resources -match "BEK-FOREX-AI-Setup.exe"
+            ($_.Resources -join " ") -match [regex]::Escape($installer)
           }
           if ($detections) {
             $detections | Format-List | Out-String | Write-Host
             throw "Microsoft Defender reported a detection in the installer."
           }
-          Write-Host "Microsoft Defender scan completed; no installer-specific detections reported."
+          Write-Host "Microsoft Defender targeted file scan completed successfully; no matching detections reported."
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
