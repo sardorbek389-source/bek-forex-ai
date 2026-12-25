@@ -67,14 +67,23 @@ class CandleWatchWorker(QThread):
         super().__init__()
         self.token = token
         self.symbol = symbol
+        self.timeframe = "1m"
         self.poll_seconds = poll_seconds
         self._stop_event = threading.Event()
         self._symbol_lock = threading.Lock()
+        self._selection_generation = 0
 
     def set_symbol(self, symbol: str):
         with self._symbol_lock:
             if symbol != self.symbol:
                 self.symbol = symbol
+                self._selection_generation += 1
+
+    def set_timeframe(self, timeframe: str):
+        with self._symbol_lock:
+            if timeframe != self.timeframe:
+                self.timeframe = timeframe
+                self._selection_generation += 1
 
     def stop(self):
         self._stop_event.set()
@@ -84,13 +93,19 @@ class CandleWatchWorker(QThread):
 
         last_seen = None
         last_error = None
+        seen_generation = -1
         while not self._stop_event.is_set():
             with self._symbol_lock:
                 symbol = self.symbol
+                timeframe = self.timeframe
+                generation = self._selection_generation
+            if generation != seen_generation:
+                last_seen = None
+                seen_generation = generation
             try:
                 response = httpx.get(
                     "http://127.0.0.1:8765/api/candles",
-                    params={"symbol": symbol, "timeframe": "1m", "limit": 50},
+                    params={"symbol": symbol, "timeframe": timeframe, "limit": 50},
                     headers={"Authorization": f"Bearer {self.token}"},
                     timeout=4.0,
                 )
@@ -128,6 +143,8 @@ class MainWindow(QMainWindow):
         self.watch.candle_closed.connect(self.on_new_candle)
         self.watch.status.connect(self.on_watch_status)
         self.symbol.currentTextChanged.connect(self.watch.set_symbol)
+        self.timeframe.currentTextChanged.connect(self.watch.set_timeframe)
+        self.watch.set_timeframe(self.timeframe.currentText())
         self.watch.start()
 
     def _build_ui(self):
@@ -223,7 +240,7 @@ class MainWindow(QMainWindow):
         self.connection.setText(message)
 
     def on_new_candle(self, stamp):
-        self.connection.setText(f"MT5 ulandi • yangi yopilgan M1 sham: {stamp}")
+        self.connection.setText(f"MT5 ulandi • yangi yopilgan {self.timeframe.currentText()} sham: {stamp}")
         if self.worker and self.worker.isRunning():
             self._pending_candle_scan = True
             return
