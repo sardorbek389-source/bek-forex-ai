@@ -539,14 +539,16 @@ class Scanner:
             "bearish_fvg": market_levels["bearish_fvg"],
         }
         self.last_chart = self._make_chart(
-            selected_df, symbol, chart_levels, entry, sl, tp1, buy_trigger, sell_trigger, "1m strategy"
+            selected_df, symbol, chart_levels, entry, sl, tp1, buy_trigger, sell_trigger,
+            "1m strategy", tp2=tp2, tp3=tp3, direction=direction
         )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message
 
     @staticmethod
     def _make_chart(df, symbol, levels, entry=None, sl=None, tp=None,
-                    buy_trigger=None, sell_trigger=None, horizon="5m"):
+                    buy_trigger=None, sell_trigger=None, horizon="5m",
+                    tp2=None, tp3=None, direction="WAIT"):
         """Render a readable OHLC candlestick map with trend, RSI and nearby zones."""
         from matplotlib.patches import Rectangle
 
@@ -621,10 +623,26 @@ class Scanner:
                 ax.axhspan(max(ymin, float(zone["low"])), min(ymax, float(zone["high"])),
                            alpha=.12, label=f"{label} {float(zone['low']):.2f}-{float(zone['high']):.2f}")
 
-        for value, label in ((buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
-                             (entry, "ENTRY"), (sl, "STOP LOSS"), (tp, "TAKE PROFIT")):
+        trade_levels = (
+            (buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
+            (entry, "ENTRY"), (sl, "STOP LOSS"), (tp, "TP1"),
+            (tp2, "TP2"), (tp3, "TP3"),
+        )
+        for value, label in trade_levels:
             if value is not None and ymin <= float(value) <= ymax:
-                ax.axhline(float(value), linestyle="-.", linewidth=1.1, label=f"{label} {float(value):.2f}")
+                color = "#22c55e" if label.startswith("TP") or label == "BUY trigger" else "#ef4444" if label == "STOP LOSS" or label == "SELL trigger" else "#facc15"
+                ax.axhline(float(value), linestyle="-.", linewidth=1.15, color=color,
+                           label=f"{label} {float(value):.2f}")
+                if label in ("ENTRY", "STOP LOSS", "TP1", "TP2", "TP3"):
+                    ax.annotate(
+                        f"→ {label}  {float(value):.2f}",
+                        xy=(len(view)-1, float(value)),
+                        xytext=(len(view)+2, float(value)),
+                        va="center", fontsize=8, color=color,
+                        arrowprops={"arrowstyle":"->", "color":color, "lw":0.9},
+                        bbox={"boxstyle":"round,pad=0.25", "fc":"#07111f", "ec":color, "alpha":0.92},
+                    )
+        ax.set_xlim(-1, len(view)+24)
 
         ax.set_title(f"{symbol} | {horizon} candlestick + EMA + S/R + Fibonacci + OB/FVG")
         ax.set_ylabel("Price")
