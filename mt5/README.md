@@ -1,27 +1,28 @@
-# BEK FOREX AI — MT5 chart overlay
+# BEK FOREX AI — MT5 ulanishi va grafik overlay
 
-This Expert Advisor is **read-only**. It draws ENTRY, SL and TP1–TP3 horizontal
-levels on the chart; it does not call any trade/order functions.
+## Qanday ishlaydi
 
-## Install the overlay
+1. Birinchi marta MT5 terminalini oching va broker hisobingizga kiring.
+2. MT5'da login ma'lumotlarini saqlashni yoqing. BEK FOREX AI MT5'ning lokal Python integratsiyasi orqali shu terminaldan ma'lumot oladi; alohida API kalit yoki Twelve Data obunasi kerak emas.
+3. BEK FOREX AI desktop ilovasini ishga tushiring. Ilova MT5 terminaliga lokal, faqat o'qish huquqidagi bridge orqali ulanadi.
+4. Ilova tanlangan timeframe (1m, 5m yoki 15m) bo'yicha yangi yopilgan shamni har 5 soniyada tekshiradi. Yangi sham aniqlanganda tahlilni avtomatik boshlaydi. Istalgan vaqtda **TAHLIL QILISH** tugmasini qo'lda ham bosish mumkin.
+5. Tahlil natijasi ENTRY, SL va TP1–TP3 darajalarini o'z ichiga olsa, u MT5 umumiy Common Files papkasiga yoziladi.
 
-1. Install and open the BEK FOREX AI desktop app at least once.
-2. In MT5 choose **File → Open Data Folder**.
-3. Open **MQL5 → Experts**.
-4. Copy `BEK_FOREX_AI_Overlay.mq5` from the installed app's `MT5 Integration` folder.
-5. In MetaEditor open the file and press **F7**. Confirm compilation has no errors.
-6. In MT5 Navigator → Expert Advisors, right-click **Refresh**, then drag
-   **BEK_FOREX_AI_Overlay** onto the XAUUSD chart.
-7. Keep the desktop app running. After each completed analysis, it writes the
-   latest signal to MT5's shared `Common\\Files\\BEK_FOREX_AI\\signal.csv`.
+## Grafik overlay'ni o'rnatish
 
-The overlay updates once per second. A NO_TRADE result clears old trade levels.
-The chart symbol must match the instrument selected in the desktop app (broker
-suffixes such as XAUUSD.a are supported).
+1. BEK FOREX AI o'rnatilgan papkadan **MT5 Integration** papkasini oching.
+2. MT5 terminalida **File → Open Data Folder** ni bosing.
+3. **MQL5 → Experts** papkasini oching va `BEK_FOREX_AI_Overlay.mq5` faylini shu yerga nusxalang.
+4. MetaEditor'da faylni ochib **F7** bosing. Kompilyatsiya xatosiz tugashi kerak.
+5. MT5'da Navigator → Expert Advisors → Refresh qiling.
+6. **BEK_FOREX_AI_Overlay** EA'ni kerakli XAUUSD grafikiga tashlang.
+7. BEK FOREX AI ilovasi ishlayotganida chiziqlar avtomatik yangilanadi. Ilova yopilganda eski darajalar tozalanadi.
 
-## Important
+## Xavfsizlik va cheklovlar
 
-- The desktop app must be running and connected to the MT5 terminal.
-- The Expert Advisor does not trade, set SL/TP on positions, or manage orders.
-- The source must be compiled locally in MetaEditor. A successful Windows
-  installer build does not prove MetaEditor compilation or broker demo testing.
+- Bridge faqat `127.0.0.1` loopback manzilida ishlaydi; portni internetga ochmang.
+- Overlay faqat ENTRY/SL/TP chiziqlarini chizadi. Hech qachon order ochmaydi, o'zgartirmaydi yoki yopmaydi.
+- MT5 brokerga ulanmagan, quote eskirgan yoki yopilgan shamlar yetarli bo'lmasa, signal bloklanadi.
+- Ilova tanlangan timeframe'ning yangi yopilgan shamida avtomatik tahlil qiladi; tahlil davom etayotganida kelgan keyingi shamlar oxirgi tahlil tugagach qayta tekshiriladi.
+- Windows startup opsiyasi yoqilgan bo'lsa, BEK FOREX AI Windows login paytida ishga tushadi. MT5 Python integratsiyasi terminalni ishga tushirishga urinadi; broker sessiyasi saqlanmagan bo'lsa, MT5 ichida qayta login qilish kerak.
+- MetaEditor kompilyatsiyasi va broker demo hisobidagi yakuniy tekshiruv foydalanuvchining Windows kompyuterida bajarilishi shart.
