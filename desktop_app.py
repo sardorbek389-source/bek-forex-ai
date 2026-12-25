@@ -59,7 +59,7 @@ class ScanWorker(QThread):
 
 
 class CandleWatchWorker(QThread):
-    """Poll the broker's closed M1 candles and emit once per new candle."""
+    """Poll the selected broker timeframe and emit once per newly closed candle."""
     candle_closed = Signal(str)
     status = Signal(str)
 
@@ -112,7 +112,7 @@ class CandleWatchWorker(QThread):
                 response.raise_for_status()
                 candles = response.json().get("candles", [])
                 if not candles:
-                    raise RuntimeError("MT5 yopilgan M1 shamlarni qaytarmadi.")
+                    raise RuntimeError("MT5 tanlangan timeframe uchun yopilgan shamlarni qaytarmadi.")
                 stamp = str(candles[-1].get("datetime", ""))
                 if stamp and stamp != last_seen:
                     last_seen = stamp
