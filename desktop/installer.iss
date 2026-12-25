@@ -30,7 +30,7 @@ Name: "{autodesktop}\BEK FOREX AI"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"
-Name: "startupapp"; Description: "Start BEK FOREX AI automatically when Windows starts"; GroupDescription: "Automatic startup:"; Flags: unchecked
+Name: "startupapp"; Description: "Start BEK FOREX AI automatically when Windows starts"; GroupDescription: "Automatic startup:"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch BEK FOREX AI"; Flags: postinstall nowait skipifsilent
