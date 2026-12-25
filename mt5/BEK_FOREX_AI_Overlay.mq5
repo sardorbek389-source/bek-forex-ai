@@ -10,6 +10,7 @@ input string InpSignalFile = "BEK_FOREX_AI\\signal.csv";
 input int    InpLabelBarsAhead = 8;
 
 string PREFIX = "BEKFAI_";
+string lastStamp = "";
 
 void ClearOverlay()
 {
@@ -18,7 +19,7 @@ void ClearOverlay()
 
 bool ReadSignal(string &symbol, string &direction,
                 double &entry, double &sl,
-                double &tp1, double &tp2, double &tp3)
+                double &tp1, double &tp2, double &tp3, string &stamp)
 {
    int handle = FileOpen(InpSignalFile,
                          FILE_READ|FILE_CSV|FILE_COMMON|FILE_ANSI, '|');
@@ -33,7 +34,7 @@ bool ReadSignal(string &symbol, string &direction,
    tp1             = StringToDouble(FileReadString(handle));
    tp2             = StringToDouble(FileReadString(handle));
    tp3             = StringToDouble(FileReadString(handle));
-   string stamp    = FileReadString(handle);
+   stamp           = FileReadString(handle);
    FileClose(handle);
 
    return (version == "1" && symbol != "" && direction != "");
@@ -72,16 +73,28 @@ void DrawLevel(const string key, const string caption,
 
 void RefreshOverlay()
 {
-   string symbol, direction;
+   string symbol, direction, stamp;
    double entry=0, sl=0, tp1=0, tp2=0, tp3=0;
-   if(!ReadSignal(symbol, direction, entry, sl, tp1, tp2, tp3))
+   if(!ReadSignal(symbol, direction, entry, sl, tp1, tp2, tp3, stamp))
+   {
+      ClearOverlay();
+      lastStamp = "";
+      ChartRedraw(0);
       return;
+   }
+
+   if(stamp == lastStamp)
+      return;
+   lastStamp = stamp;
 
    // Accept broker suffixes such as XAUUSD.a while preventing cross-symbol overlays.
-   if(StringFind(_Symbol, symbol) != 0)
-      return;
-
    ClearOverlay();
+   if(StringFind(_Symbol, symbol) != 0)
+   {
+      ChartRedraw(0);
+      return;
+   }
+
    if(direction != "BUY" && direction != "SELL")
    {
       ChartRedraw(0);
