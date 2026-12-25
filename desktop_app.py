@@ -4,9 +4,8 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
-import subprocess
 import sys
-import time
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import QThread, QTimer, Signal
@@ -66,7 +65,8 @@ class MainWindow(QMainWindow):
         self.resize(1440, 900)
         self.setMinimumSize(1100, 700)
         self.token = secrets.token_urlsafe(32)
-        self.bridge = None
+        self.bridge_server = None
+        self.bridge_thread = None
         self.worker = None
         self._build_ui()
         self._start_bridge()
@@ -149,18 +149,17 @@ class MainWindow(QMainWindow):
         return value_label
 
     def _start_bridge(self):
-        env = os.environ.copy()
-        env["MT5_BRIDGE_TOKEN"] = self.token
-        env["MT5_BRIDGE_HOST"] = "127.0.0.1"
-        env["MT5_BRIDGE_PORT"] = "8765"
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        # Start the read-only bridge in-process and bind only to loopback.
+        os.environ["MT5_BRIDGE_TOKEN"] = self.token
+        os.environ["MT5_BRIDGE_HOST"] = "127.0.0.1"
+        os.environ["MT5_BRIDGE_PORT"] = "8765"
         try:
-            self.bridge = subprocess.Popen(
-                [sys.executable, "-m", "bridge.mt5_bridge"],
-                cwd=str(Path(__file__).resolve().parent), env=env,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=flags,
-            )
+            import uvicorn
+            from bridge.mt5_bridge import app as bridge_app
+            config = uvicorn.Config(bridge_app, host="127.0.0.1", port=8765, log_level="error")
+            self.bridge_server = uvicorn.Server(config)
+            self.bridge_thread = threading.Thread(target=self.bridge_server.run, daemon=True)
+            self.bridge_thread.start()
             self.connection.setText("MT5: lokal bridge ishga tushmoqda…")
         except Exception as exc:
             self.connection.setText(f"MT5 bridge xatosi: {exc}")
@@ -202,12 +201,10 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         if self.timer:
             self.timer.stop()
-        if self.bridge and self.bridge.poll() is None:
-            self.bridge.terminate()
-            try:
-                self.bridge.wait(timeout=3)
-            except Exception:
-                self.bridge.kill()
+        if self.bridge_server:
+            self.bridge_server.should_exit = True
+        if self.bridge_thread:
+            self.bridge_thread.join(timeout=3)
         event.accept()
 
 
