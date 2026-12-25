@@ -12,7 +12,7 @@ from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QMainWindow, QPushButton, QScrollArea, QTextEdit, QVBoxLayout, QWidget,
+    QMainWindow, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
 APP_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / "BEK FOREX AI"
@@ -92,9 +92,9 @@ class MainWindow(QMainWindow):
         self.connection = QLabel("MT5: ulanmoqda…")
         self.connection.setObjectName("muted")
         self.symbol = QComboBox()
-        self.symbol.addItems(["XAU/USD", "EUR/USD", "GBP/USD", "USD/JPY", "BTC/USD"])
+        self.symbol.addItems(["XAU/USD", "EUR/USD", "GBP/USD", "USD/JPY"])
         self.timeframe = QComboBox()
-        self.timeframe.addItems(["1m", "5m", "15m", "30m"])
+        self.timeframe.addItems(["1m", "5m", "15m"])
         self.scan_button = QPushButton("TAHLIL QILISH")
         self.scan_button.clicked.connect(self.start_scan)
         header.addWidget(brand)
@@ -178,7 +178,6 @@ class MainWindow(QMainWindow):
     def on_scan(self, message, image):
         self.scan_button.setEnabled(True)
         self.scan_button.setText("TAHLIL QILISH")
-        self.connection.setText("MT5: ma’lumot olindi")
         self.report.setPlainText(message)
         upper = message.upper()
         self.signal.setText("BUY" if "🟢 BUY" in message or "BUY —" in upper else "SELL" if "🔴 SELL" in message or "SELL —" in upper else "NO TRADE")
@@ -192,14 +191,14 @@ class MainWindow(QMainWindow):
             pixmap = QPixmap()
             pixmap.loadFromData(image, "PNG")
             self.chart.setPixmap(pixmap.scaled(self.chart.size(), __import__("PySide6").QtCore.Qt.AspectRatioMode.KeepAspectRatio, __import__("PySide6").QtCore.Qt.TransformationMode.SmoothTransformation))
-        self.risk.setText("Risk nazorati: faol")
-        self.confluence.setText("Tahlil hisobotida")
 
     def on_error(self, error):
         self.scan_button.setEnabled(True)
         self.scan_button.setText("TAHLIL QILISH")
         self.connection.setText("MT5: ulanmagan yoki ma’lumot yo‘q")
         self.signal.setText("NO TRADE")
+        self.risk.setText("—")
+        self.confluence.setText("—")
         self.report.setPlainText("Tahlil bajarilmadi. Signal chiqarilmadi.\n\n" + error + "\n\nMT5 terminal ochiq, broker hisobiga ulangan va XAUUSD Market Watch ichida mavjudligini tekshiring.")
 
     def closeEvent(self, event):
