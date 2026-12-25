@@ -38,7 +38,7 @@ def publish_signal(symbol: str, message: str) -> Path:
     broker_symbol = (symbol or "").replace("/", "").replace(" ", "").upper()
     fields = ["1", broker_symbol, direction, f"{entry:.8f}"]
     fields.extend(f"{value:.8f}" for value in values)
-    fields.append(str(int(time.time())))
+    fields.append(str(time.time_ns()))
     payload = "|".join(fields) + "\n"
 
     target_dir = common_files_dir() / "BEK_FOREX_AI"
