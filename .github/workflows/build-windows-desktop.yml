@@ -26,6 +26,9 @@ jobs:
       - name: Compile Python sources
         run: |
           python -m compileall -q app bridge desktop_app.py
+      - name: Run automated tests
+        run: |
+          python -m pytest -q
       - name: Build desktop application
         run: |
           pyinstaller --noconfirm --clean --windowed --name "BEK FOREX AI" --collect-all MetaTrader5 --collect-all PySide6 --hidden-import bridge.mt5_bridge --hidden-import app.scanner desktop_app.py
