@@ -1,0 +1,222 @@
+"""Standalone, read-only BEK FOREX AI desktop client for Windows."""
+from __future__ import annotations
+
+import asyncio
+import os
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QMainWindow, QPushButton, QScrollArea, QTextEdit, QVBoxLayout, QWidget,
+)
+
+APP_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / "BEK FOREX AI"
+APP_DIR.mkdir(parents=True, exist_ok=True)
+DB_PATH = APP_DIR / "signals.sqlite3"
+
+
+class ScanWorker(QThread):
+    completed = Signal(str, bytes)
+    failed = Signal(str)
+
+    def __init__(self, symbol: str, timeframe: str, token: str):
+        super().__init__()
+        self.symbol, self.timeframe, self.token = symbol, timeframe, token
+
+    def run(self):
+        try:
+            from app.config import Settings
+            from app.market_data import HybridMarketDataClient, TwelveDataClient
+            from app.scanner import Scanner
+            from app.storage import SignalStore
+
+            async def execute():
+                settings = Settings(
+                    default_symbol=self.symbol,
+                    database_path=str(DB_PATH),
+                    mt5_bridge_url="http://127.0.0.1:8765",
+                    mt5_bridge_token=self.token,
+                    require_economic_calendar=False,
+                    require_ai_review=False,
+                )
+                market = HybridMarketDataClient(TwelveDataClient(""), settings.mt5_bridge_url, settings.mt5_bridge_token)
+                scanner = Scanner(
+                    market, SignalStore(str(DB_PATH)), settings.timeframes,
+                    settings.min_signal_confidence, reviewer=None, calendar=None, settings=settings
+                )
+                message = await scanner.scan(self.symbol, self.timeframe)
+                return message, scanner.last_chart or b""
+
+            message, chart = asyncio.run(execute())
+            self.completed.emit(message, chart)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("BEK FOREX AI")
+        self.resize(1440, 900)
+        self.setMinimumSize(1100, 700)
+        self.token = secrets.token_urlsafe(32)
+        self.bridge = None
+        self.worker = None
+        self._build_ui()
+        self._start_bridge()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.start_scan)
+        self.timer.start(60_000)
+        QTimer.singleShot(2500, self.start_scan)
+
+    def _build_ui(self):
+        self.setStyleSheet("""
+            QMainWindow, QWidget { background:#07111f; color:#e7eef7; font-family:Segoe UI; }
+            QFrame#panel { background:#101f32; border:1px solid #263b55; border-radius:12px; }
+            QLabel#muted { color:#8da6c1; }
+            QPushButton { background:#087f8c; color:white; padding:10px 18px; border-radius:8px; font-weight:600; }
+            QPushButton:disabled { background:#34465a; color:#a7b4c2; }
+            QComboBox, QTextEdit { background:#0b1929; border:1px solid #2b4059; border-radius:8px; padding:8px; color:#e7eef7; }
+        """)
+        root = QWidget()
+        outer = QVBoxLayout(root)
+        header = QHBoxLayout()
+        brand = QLabel("BEK FOREX AI")
+        brand.setStyleSheet("font-size:24px;font-weight:800;color:#55d6e8;")
+        self.connection = QLabel("MT5: ulanmoqda…")
+        self.connection.setObjectName("muted")
+        self.symbol = QComboBox()
+        self.symbol.addItems(["XAU/USD", "EUR/USD", "GBP/USD", "USD/JPY", "BTC/USD"])
+        self.timeframe = QComboBox()
+        self.timeframe.addItems(["1m", "5m", "15m", "30m"])
+        self.scan_button = QPushButton("TAHLIL QILISH")
+        self.scan_button.clicked.connect(self.start_scan)
+        header.addWidget(brand)
+        header.addStretch()
+        header.addWidget(self.connection)
+        header.addWidget(QLabel("Instrument"))
+        header.addWidget(self.symbol)
+        header.addWidget(QLabel("Entry TF"))
+        header.addWidget(self.timeframe)
+        header.addWidget(self.scan_button)
+        outer.addLayout(header)
+
+        cards = QGridLayout()
+        self.trend = self._card(cards, 0, "TREND", "Kutilmoqda")
+        self.signal = self._card(cards, 1, "SIGNAL", "NO TRADE")
+        self.risk = self._card(cards, 2, "RISK", "Hisoblanmoqda")
+        self.confluence = self._card(cards, 3, "CONFLUENCE", "—")
+        outer.addLayout(cards)
+
+        body = QHBoxLayout()
+        self.chart = QLabel("MT5 ma’lumotlari kelishi kutilmoqda…")
+        self.chart.setAlignment(__import__("PySide6").QtCore.Qt.AlignmentFlag.AlignCenter)
+        self.chart.setMinimumSize(760, 560)
+        self.chart.setStyleSheet("background:#05090f;border:1px solid #263b55;border-radius:10px;")
+        body.addWidget(self.chart, 3)
+        side = QVBoxLayout()
+        title = QLabel("BOZOR TAHLILI")
+        title.setStyleSheet("font-size:18px;font-weight:700;")
+        side.addWidget(title)
+        self.report = QTextEdit()
+        self.report.setReadOnly(True)
+        self.report.setMinimumWidth(340)
+        side.addWidget(self.report)
+        body.addLayout(side, 1)
+        outer.addLayout(body, 1)
+        footer = QLabel("READ-ONLY MODE • BUY/SELL orderlari avtomatik ochilmaydi • Tahlil kafolat emas")
+        footer.setObjectName("muted")
+        outer.addWidget(footer)
+        self.setCentralWidget(root)
+
+    def _card(self, layout, col, title, value):
+        frame = QFrame()
+        frame.setObjectName("panel")
+        box = QVBoxLayout(frame)
+        caption = QLabel(title)
+        caption.setObjectName("muted")
+        value_label = QLabel(value)
+        value_label.setStyleSheet("font-size:20px;font-weight:700;")
+        box.addWidget(caption)
+        box.addWidget(value_label)
+        layout.addWidget(frame, 0, col)
+        return value_label
+
+    def _start_bridge(self):
+        env = os.environ.copy()
+        env["MT5_BRIDGE_TOKEN"] = self.token
+        env["MT5_BRIDGE_HOST"] = "127.0.0.1"
+        env["MT5_BRIDGE_PORT"] = "8765"
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            self.bridge = subprocess.Popen(
+                [sys.executable, "-m", "bridge.mt5_bridge"],
+                cwd=str(Path(__file__).resolve().parent), env=env,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=flags,
+            )
+            self.connection.setText("MT5: lokal bridge ishga tushmoqda…")
+        except Exception as exc:
+            self.connection.setText(f"MT5 bridge xatosi: {exc}")
+
+    def start_scan(self):
+        if self.worker and self.worker.isRunning():
+            return
+        self.scan_button.setEnabled(False)
+        self.scan_button.setText("TAHLIL…")
+        self.connection.setText("MT5: ma’lumot tekshirilmoqda…")
+        self.worker = ScanWorker(self.symbol.currentText(), self.timeframe.currentText(), self.token)
+        self.worker.completed.connect(self.on_scan)
+        self.worker.failed.connect(self.on_error)
+        self.worker.start()
+
+    def on_scan(self, message, image):
+        self.scan_button.setEnabled(True)
+        self.scan_button.setText("TAHLIL QILISH")
+        self.connection.setText("MT5: ma’lumot olindi")
+        self.report.setPlainText(message)
+        upper = message.upper()
+        self.signal.setText("BUY" if "SIGNAL: BUY" in upper else "SELL" if "SIGNAL: SELL" in upper else "NO TRADE")
+        self.signal.setStyleSheet("font-size:20px;font-weight:800;color:#35d49a;" if self.signal.text()=="BUY" else "font-size:20px;font-weight:800;color:#ff6b78;" if self.signal.text()=="SELL" else "font-size:20px;font-weight:800;color:#e7eef7;")
+        self.trend.setText("BULLISH" if "BULLISH" in upper else "BEARISH" if "BEARISH" in upper else "MIXED / RANGE")
+        if image:
+            pixmap = QPixmap()
+            pixmap.loadFromData(image, "PNG")
+            self.chart.setPixmap(pixmap.scaled(self.chart.size(), __import__("PySide6").QtCore.Qt.AspectRatioMode.KeepAspectRatio, __import__("PySide6").QtCore.Qt.TransformationMode.SmoothTransformation))
+        self.risk.setText("Risk nazorati: faol")
+        self.confluence.setText("Tahlil hisobotida")
+
+    def on_error(self, error):
+        self.scan_button.setEnabled(True)
+        self.scan_button.setText("TAHLIL QILISH")
+        self.connection.setText("MT5: ulanmagan yoki ma’lumot yo‘q")
+        self.signal.setText("NO TRADE")
+        self.report.setPlainText("Tahlil bajarilmadi. Signal chiqarilmadi.\n\n" + error + "\n\nMT5 terminal ochiq, broker hisobiga ulangan va XAUUSD Market Watch ichida mavjudligini tekshiring.")
+
+    def closeEvent(self, event):
+        if self.timer:
+            self.timer.stop()
+        if self.bridge and self.bridge.poll() is None:
+            self.bridge.terminate()
+            try:
+                self.bridge.wait(timeout=3)
+            except Exception:
+                self.bridge.kill()
+        event.accept()
+
+
+def main():
+    app = QApplication(sys.argv)
+    window = MainWindow()
+    window.show()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
