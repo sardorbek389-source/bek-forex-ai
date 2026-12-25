@@ -54,7 +54,6 @@ jobs:
           if (-not $mpCmd -or -not (Test-Path $mpCmd)) {
             throw "Microsoft Defender command-line scanner is unavailable; refusing to publish an unscanned installer."
           }
-          Update-MpSignature
           $scanOutput = & $mpCmd -Scan -ScanType 3 -File "$installer" 2>&1
           $scanText = ($scanOutput | Out-String)
           Write-Host $scanText
