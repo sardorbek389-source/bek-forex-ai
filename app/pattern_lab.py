@@ -190,11 +190,255 @@ def analyze_chart_patterns(frame: pd.DataFrame) -> dict:
     line("REG_UP", "Regression upper", fitted[-1]+width, "SELL")
     line("REG_DN", "Regression lower", fitted[-1]-width, "BUY")
 
+    # --- Extended OHLC-only laboratories (candidate labels; never blind votes) ---
+    # Add indicator references as visible chart levels.
+    for period in (9, 20, 50, 100, 200):
+        if len(c) >= period:
+            line(f"EMA_{period}", f"EMA {period}", c.ewm(span=period, adjust=False).mean().iloc[-1],
+                 "BUY" if c.iloc[-1] >= c.ewm(span=period, adjust=False).mean().iloc[-1] else "SELL", "indicator")
+    sma20 = c.rolling(20).mean()
+    sd20 = c.rolling(20).std(ddof=0)
+    line("BB_UPPER", "Bollinger upper", (sma20 + 2 * sd20).iloc[-1], "SELL", "indicator")
+    line("BB_LOWER", "Bollinger lower", (sma20 - 2 * sd20).iloc[-1], "BUY", "indicator")
+    line("DONCHIAN_HIGH", "Donchian 20 high", h.iloc[-21:-1].max(), "SELL", "indicator")
+    line("DONCHIAN_LOW", "Donchian 20 low", l.iloc[-21:-1].min(), "BUY", "indicator")
+
+    # Additional candlestick formations on the last three closed bars.
+    p2 = d.iloc[-3]
+    p1 = d.iloc[-2]
+    def bull(row): return float(row.close) > float(row.open)
+    def bear(row): return float(row.close) < float(row.open)
+    if bear(p1) and bull(last) and last.open < p1.close and last.close > (p1.open+p1.close)/2 and last.close < p1.open:
+        add("Piercing Line", "BUY", "candidate", "Bullish close recovers more than half of prior bearish body")
+    if bull(p1) and bear(last) and last.open > p1.close and last.close < (p1.open+p1.close)/2 and last.close > p1.open:
+        add("Dark Cloud Cover", "SELL", "candidate", "Bearish close penetrates prior bullish body")
+    if body < 0.12*rng and upper/rng < 0.25 and lower/rng < 0.25:
+        add("Spinning Top", "NEUTRAL", "candidate")
+    if body/rng > 0.85:
+        add("Marubozu", "BUY" if bull(last) else "SELL", "candidate")
+    if bear(p1) and bull(last) and last.open >= p1.close and last.close <= p1.open:
+        add("Bullish Harami", "BUY", "candidate")
+    if bull(p1) and bear(last) and last.open <= p1.close and last.close >= p1.open:
+        add("Bearish Harami", "SELL", "candidate")
+    if len(d) >= 3 and bear(p2) and body > 0 and bull(last):
+        mid_body = (float(p2.open)+float(p2.close))/2
+        if abs(float(p1.close)-float(p1.open)) < 0.25*abs(float(p2.close)-float(p2.open)) and last.close > mid_body:
+            add("Morning Star", "BUY", "candidate")
+    if len(d) >= 3 and bull(p2) and body > 0 and bear(last):
+        mid_body = (float(p2.open)+float(p2.close))/2
+        if abs(float(p1.close)-float(p1.open)) < 0.25*abs(float(p2.close)-float(p2.open)) and last.close < mid_body:
+            add("Evening Star", "SELL", "candidate")
+    last3 = d.tail(3)
+    if all(bull(row) for row in [last3.iloc[0], last3.iloc[1], last3.iloc[2]]) and all(
+        float(last3.iloc[i].close) > float(last3.iloc[i-1].close) for i in (1,2)
+    ):
+        add("Three White Soldiers", "BUY", "candidate")
+    if all(bear(row) for row in [last3.iloc[0], last3.iloc[1], last3.iloc[2]]) and all(
+        float(last3.iloc[i].close) < float(last3.iloc[i-1].close) for i in (1,2)
+    ):
+        add("Three Black Crows", "SELL", "candidate")
+
+    # SMC / ICT: swing breaks, change of character, FVG, liquidity sweeps and OB proxies.
+    if len(highs) >= 1 and len(lows) >= 1:
+        swing_hi = highs[-1][1]
+        swing_lo = lows[-1][1]
+        prior_hi = highs[-2][1] if len(highs) >= 2 else swing_hi
+        prior_lo = lows[-2][1] if len(lows) >= 2 else swing_lo
+        if close > swing_hi:
+            add("BOS bullish", "BUY", "confirmed", f"Closed above confirmed swing high {swing_hi:.3f}")
+            if close < prior_hi:
+                add("CHoCH bullish", "BUY", "candidate", "Structure changed above prior swing")
+        if close < swing_lo:
+            add("BOS bearish", "SELL", "confirmed", f"Closed below confirmed swing low {swing_lo:.3f}")
+            if close > prior_lo:
+                add("CHoCH bearish", "SELL", "candidate", "Structure changed below prior swing")
+        if float(last.high) > swing_hi and close < swing_hi:
+            add("Buy-side liquidity sweep", "SELL", "candidate", f"High swept {swing_hi:.3f}, close returned below")
+        if float(last.low) < swing_lo and close > swing_lo:
+            add("Sell-side liquidity sweep", "BUY", "candidate", f"Low swept {swing_lo:.3f}, close returned above")
+        if abs(swing_hi-prior_hi) <= 0.15*atr:
+            line("EQUAL_HIGHS", "Equal highs / buy-side liquidity", (swing_hi+prior_hi)/2, "SELL", "structure")
+            add("Equal Highs", "NEUTRAL", "candidate")
+        if abs(swing_lo-prior_lo) <= 0.15*atr:
+            line("EQUAL_LOWS", "Equal lows / sell-side liquidity", (swing_lo+prior_lo)/2, "BUY", "structure")
+            add("Equal Lows", "NEUTRAL", "candidate")
+
+    bullish_fvg = bearish_fvg = None
+    for i in range(max(2, len(d)-80), len(d)):
+        if float(l.iloc[i]) > float(h.iloc[i-2]):
+            bullish_fvg = (float(h.iloc[i-2]), float(l.iloc[i]), i)
+        if float(h.iloc[i]) < float(l.iloc[i-2]):
+            bearish_fvg = (float(h.iloc[i]), float(l.iloc[i-2]), i)
+    if bullish_fvg:
+        lo_z, hi_z, idx = bullish_fvg
+        if close >= lo_z:
+            line("BULL_FVG_LOW", "Bullish FVG lower", lo_z, "BUY", "zone")
+            line("BULL_FVG_HIGH", "Bullish FVG upper", hi_z, "BUY", "zone")
+            add("Bullish FVG", "BUY", "candidate", f"Three-candle imbalance at bars {idx-2}:{idx}")
+    if bearish_fvg:
+        lo_z, hi_z, idx = bearish_fvg
+        if close <= hi_z:
+            line("BEAR_FVG_LOW", "Bearish FVG lower", lo_z, "SELL", "zone")
+            line("BEAR_FVG_HIGH", "Bearish FVG upper", hi_z, "SELL", "zone")
+            add("Bearish FVG", "SELL", "candidate", f"Three-candle imbalance at bars {idx-2}:{idx}")
+
+    # Order-block / breaker candidates: last opposite candle before displacement.
+    recent_high = float(h.iloc[-21:-1].max())
+    recent_low = float(l.iloc[-21:-1].min())
+    if close > recent_high and float(last.close-last.open) > 0.6*atr:
+        for i in range(len(d)-2, max(-1, len(d)-16), -1):
+            if bear(d.iloc[i]):
+                zlo, zhi = float(l.iloc[i]), float(h.iloc[i])
+                line("BULL_OB_LOW", "Bullish order block low", zlo, "BUY", "zone")
+                line("BULL_OB_HIGH", "Bullish order block high", zhi, "BUY", "zone")
+                add("Bullish Order Block proxy", "BUY", "candidate", "Last bearish candle before bullish displacement")
+                break
+    if close < recent_low and float(last.open-last.close) > 0.6*atr:
+        for i in range(len(d)-2, max(-1, len(d)-16), -1):
+            if bull(d.iloc[i]):
+                zlo, zhi = float(l.iloc[i]), float(h.iloc[i])
+                line("BEAR_OB_LOW", "Bearish order block low", zlo, "SELL", "zone")
+                line("BEAR_OB_HIGH", "Bearish order block high", zhi, "SELL", "zone")
+                add("Bearish Order Block proxy", "SELL", "candidate", "Last bullish candle before bearish displacement")
+                break
+    # Optimal Trade Entry retracement band from the most recent 100-bar range.
+    if span > 0:
+        line("OTE_62", "OTE 62%", hi-span*0.62, "NEUTRAL", "fibonacci")
+        line("OTE_79", "OTE 79%", hi-span*0.79, "NEUTRAL", "fibonacci")
+
+    # Harmonic X-A-B-C-D candidates from five alternating confirmed pivots.
+    pivots = sorted([(i, v, "H") for i, v in highs] + [(i, v, "L") for i, v in lows])
+    if len(pivots) >= 5:
+        q = pivots[-5:]
+        # Collapse adjacent same-type pivots to keep an alternating swing sequence.
+        alt = []
+        for item in q:
+            if alt and alt[-1][2] == item[2]:
+                if (item[1] > alt[-1][1]) == (item[2] == "H"):
+                    alt[-1] = item
+            else:
+                alt.append(item)
+        if len(alt) == 5:
+            x0, a0, b0, c0, d0 = alt
+            xa = abs(a0[1]-x0[1]); ab = abs(b0[1]-a0[1])
+            bc = abs(c0[1]-b0[1]); cd = abs(d0[1]-c0[1])
+            if min(xa,ab,bc,cd) > 0:
+                r_ab = ab/xa; r_bc = bc/ab; r_cd = cd/ab
+                bullish_shape = [z[2] for z in alt] == ["L","H","L","H","L"]
+                bearish_shape = [z[2] for z in alt] == ["H","L","H","L","H"]
+                direction = "BUY" if bullish_shape else "SELL" if bearish_shape else "NEUTRAL"
+                harmonic_specs = {
+                    "Gartley": (0.55,0.68,0.35,0.95,0.70,0.86),
+                    "Bat": (0.35,0.55,0.35,0.95,0.82,0.94),
+                    "Butterfly": (0.72,0.82,0.35,0.95,1.18,1.38),
+                    "Crab": (0.35,0.68,0.35,0.95,1.50,1.75),
+                    "Shark": (0.35,0.90,0.90,1.20,1.00,1.80),
+                    "Cypher": (0.35,0.65,1.20,1.50,0.70,0.82),
+                }
+                for name, (ab_min,ab_max,bc_min,bc_max,cd_min,cd_max) in harmonic_specs.items():
+                    if ab_min <= r_ab <= ab_max and bc_min <= r_bc <= bc_max and cd_min <= r_cd <= cd_max:
+                        add(f"{name} harmonic candidate", direction, "candidate",
+                            f"XA/AB={r_ab:.3f}, AB/BC={r_bc:.3f}, AB/CD={r_cd:.3f}; PRZ needs validation")
+                if 0.85 <= r_cd <= 1.15 and 0.382 <= r_ab <= 0.886:
+                    add("AB=CD harmonic candidate", direction, "candidate",
+                        f"AB/CD={r_cd:.3f}; ratio match only, not a trade trigger")
+
+    # Elliott wave heuristic: only report a plausible five-swing impulse, never assert exact counts.
+    if len(pivots) >= 6:
+        q = pivots[-6:]
+        vals = [z[1] for z in q]
+        types = [z[2] for z in q]
+        alternating = all(types[i] != types[i-1] for i in range(1, len(types)))
+        up_impulse = alternating and types[0] == "L" and vals[1] > vals[0] and vals[2] > vals[0] and vals[3] > vals[1] and vals[4] > vals[2] and vals[5] > vals[3]
+        down_impulse = alternating and types[0] == "H" and vals[1] < vals[0] and vals[2] < vals[0] and vals[3] < vals[1] and vals[4] < vals[2] and vals[5] < vals[3]
+        if up_impulse:
+            add("Elliott 5-wave bullish impulse candidate", "BUY", "candidate",
+                "Six alternating pivots satisfy a basic impulse geometry; wave rules and degree remain unconfirmed")
+        elif down_impulse:
+            add("Elliott 5-wave bearish impulse candidate", "SELL", "candidate",
+                "Six alternating pivots satisfy a basic impulse geometry; wave rules and degree remain unconfirmed")
+
+    # Wyckoff / VSA proxies use tick volume only when the feed provides it.
+    box = d.iloc[-60:-1]
+    box_hi, box_lo = float(box.high.max()), float(box.low.min())
+    vol_name = "volume" if "volume" in d.columns else "tick_volume" if "tick_volume" in d.columns else None
+    if float(last.low) < box_lo and close > box_lo:
+        add("Wyckoff Spring", "BUY", "candidate", "Range low swept and reclaimed")
+    if float(last.high) > box_hi and close < box_hi:
+        add("Wyckoff Upthrust", "SELL", "candidate", "Range high swept and rejected")
+    if vol_name:
+        volumes = pd.to_numeric(d[vol_name], errors="coerce").fillna(0)
+        base_vol = float(volumes.tail(50).iloc[:-1].median())
+        if base_vol > 0 and float(volumes.iloc[-1]) > 1.8*base_vol:
+            spread = float(last.high-last.low)
+            if spread < 0.65*atr and abs(float(last.close-last.open)) < 0.25*atr:
+                add("VSA No Demand / No Supply candidate", "NEUTRAL", "candidate",
+                    "High tick-volume with narrow spread and small body; feed is tick-volume proxy")
+            elif spread > 1.5*atr and float(last.close-last.open) > 0:
+                add("VSA effort/result bullish candidate", "BUY", "candidate", "Wide spread with elevated tick volume")
+            elif spread > 1.5*atr and float(last.close-last.open) < 0:
+                add("VSA effort/result bearish candidate", "SELL", "candidate", "Wide spread with elevated tick volume")
+
+    # Gann: project 1x1-style ATR/time reference levels; diagonal angles need chart-time objects.
+    gann_unit = atr / 10.0
+    line("GANN_UP_1X1", "Gann 1x1 projected +10 bars", close + 10*gann_unit, "BUY", "gann")
+    line("GANN_DN_1X1", "Gann 1x1 projected -10 bars", max(1e-9, close - 10*gann_unit), "SELL", "gann")
+    line("GANN_HALF", "Gann half-range", (hi+lo)/2, "NEUTRAL", "gann")
+
+    # Classical compression / triangle / wedge candidates from pivot regression slopes.
+    if len(highs) >= 3 and len(lows) >= 3:
+        hp, lp = highs[-5:], lows[-5:]
+        hs = np.polyfit([z[0] for z in hp], [z[1] for z in hp], 1)[0] if len(hp) >= 2 else 0
+        ls = np.polyfit([z[0] for z in lp], [z[1] for z in lp], 1)[0] if len(lp) >= 2 else 0
+        if hs < 0 < ls:
+            add("Symmetrical Triangle candidate", "NEUTRAL", "candidate", "Lower highs and higher lows")
+        elif abs(hs) < 0.05*atr and ls > 0.05*atr:
+            add("Ascending Triangle candidate", "BUY", "candidate", "Flat resistance with rising swing lows")
+        elif abs(ls) < 0.05*atr and hs < -0.05*atr:
+            add("Descending Triangle candidate", "SELL", "candidate", "Flat support with falling swing highs")
+        elif hs > 0.05*atr and ls > hs:
+            add("Rising Wedge candidate", "SELL", "candidate", "Both boundaries rising; lower boundary steeper")
+        elif hs < -0.05*atr and ls < hs:
+            add("Falling Wedge candidate", "BUY", "candidate", "Both boundaries falling; upper boundary steeper")
+
+    # Wilder RSI, Williams %R, ROC, ATR and ADX snapshot; values are informational.
+    delta = c.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
+    rs = gain / loss.replace(0, np.nan)
+    rsi14 = 100 - 100/(1+rs)
+    will_hi, will_lo = h.rolling(14).max(), l.rolling(14).min()
+    willr = -100*(will_hi-c)/(will_hi-will_lo).replace(0, np.nan)
+    roc = c.pct_change(12)*100
+    plus_dm = h.diff().clip(lower=0)
+    minus_dm = (-l.diff()).clip(lower=0)
+    plus_di = 100*plus_dm.ewm(alpha=1/14, adjust=False).mean()/tr.ewm(alpha=1/14, adjust=False).mean().replace(0,np.nan)
+    minus_di = 100*minus_dm.ewm(alpha=1/14, adjust=False).mean()/tr.ewm(alpha=1/14, adjust=False).mean().replace(0,np.nan)
+    dx = 100*(plus_di-minus_di).abs()/(plus_di+minus_di).replace(0,np.nan)
+    adx14 = dx.ewm(alpha=1/14, adjust=False).mean()
+    indicators = {
+        "rsi_14": round(float(rsi14.iloc[-1]), 2) if np.isfinite(rsi14.iloc[-1]) else None,
+        "williams_r_14": round(float(willr.iloc[-1]), 2) if np.isfinite(willr.iloc[-1]) else None,
+        "roc_12_pct": round(float(roc.iloc[-1]), 3) if np.isfinite(roc.iloc[-1]) else None,
+        "atr_14": round(float(atr), 5),
+        "adx_14": round(float(adx14.iloc[-1]), 2) if np.isfinite(adx14.iloc[-1]) else None,
+        "plus_di": round(float(plus_di.iloc[-1]), 2) if np.isfinite(plus_di.iloc[-1]) else None,
+        "minus_di": round(float(minus_di.iloc[-1]), 2) if np.isfinite(minus_di.iloc[-1]) else None,
+        "bollinger_width": round(float((4*sd20.iloc[-1]/sma20.iloc[-1])*100), 3) if sma20.iloc[-1] else None,
+    }
+
+    # Make keys unique before exporting; one annotation per horizontal chart level.
+    unique_objects = {}
+    for obj in objects:
+        unique_objects[obj["key"]] = obj
+    objects = list(unique_objects.values())
+
     return {
         "patterns": patterns,
         "objects": objects[:80],
         "pattern_count": len(patterns),
         "drawing_count": len(objects[:80]),
+        "indicators": indicators,
         "groups": PATTERN_GROUPS,
         "data_requirements": DATA_REQUIREMENTS,
         "note": "Pattern candidates are probabilistic; forming patterns are not confirmed entries.",
