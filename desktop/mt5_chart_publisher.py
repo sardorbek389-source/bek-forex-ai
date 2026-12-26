@@ -77,6 +77,6 @@ def publish_analysis(symbol: str, analysis_json: str) -> Path:
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / "analysis.csv"
     temporary = target.with_suffix(".tmp")
-    temporary.write_text("\\n".join(rows) + ("\\n" if rows else ""), encoding="ascii", errors="replace", newline="\\n")
+    temporary.write_text("\n".join(rows) + ("\n" if rows else ""), encoding="ascii", errors="replace", newline="\n")
     os.replace(temporary, target)
     return target
