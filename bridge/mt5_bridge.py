@@ -20,7 +20,6 @@ from fastapi.responses import JSONResponse
 TOKEN = os.environ.get("MT5_BRIDGE_TOKEN", "")
 HOST = os.environ.get("MT5_BRIDGE_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MT5_BRIDGE_PORT", "8765"))
-TERMINAL_PATH = os.environ.get("MT5_TERMINAL_PATH", "").strip()
 log = logging.getLogger("bek_forex_ai.mt5_bridge")
 SYMBOL_MAP = {
     "XAU/USD": os.environ.get("MT5_XAU_SYMBOL", "XAUUSD"),
@@ -63,11 +62,12 @@ def authorize(authorization: Annotated[str | None, Header()] = None):
 def ensure_terminal():
     """Reconnect to the local terminal on demand; never serve stale quotes."""
     terminal = mt5.terminal_info()
-    expected_path = TERMINAL_PATH.lower().replace("/", "\\") if TERMINAL_PATH else ""
+    terminal_path = os.environ.get("MT5_TERMINAL_PATH", "").strip()
+    expected_dir = os.path.dirname(terminal_path).lower().replace("/", "\\") if terminal_path else ""
     actual_path = str(getattr(terminal, "path", "") or "").lower().replace("/", "\\") if terminal else ""
-    if terminal is None or not bool(getattr(terminal, "connected", False)) or (expected_path and actual_path and expected_path not in actual_path):
+    if terminal is None or not bool(getattr(terminal, "connected", False)) or (expected_dir and actual_path and expected_dir not in actual_path):
         mt5.shutdown()
-        initialized = mt5.initialize(path=TERMINAL_PATH) if TERMINAL_PATH else mt5.initialize()
+        initialized = mt5.initialize(path=terminal_path) if terminal_path else mt5.initialize()
         if not initialized:
             raise HTTPException(
                 status_code=503,
@@ -120,7 +120,8 @@ def startup():
         raise RuntimeError("Set MT5_BRIDGE_TOKEN before starting the bridge.")
     # Keep the local bridge alive if MT5 is still starting or the user has not
     # logged in yet. Each request will retry initialization via ensure_terminal().
-    initialized = mt5.initialize(path=TERMINAL_PATH) if TERMINAL_PATH else mt5.initialize()
+    terminal_path = os.environ.get("MT5_TERMINAL_PATH", "").strip()
+    initialized = mt5.initialize(path=terminal_path) if terminal_path else mt5.initialize()
     if not initialized:
         log.warning("MT5 is not ready at desktop startup: %s", mt5.last_error())
 
