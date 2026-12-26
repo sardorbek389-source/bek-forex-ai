@@ -64,7 +64,7 @@ def publish_analysis(symbol: str, analysis_json: str) -> Path:
     for item in objects[:80]:
         try:
             key = re.sub(r"[^A-Za-z0-9_]", "_", str(item["key"]))[:32]
-            label = str(item["label"]).replace("|", "/").replace("\\n", " ")[:64]
+            label = str(item["label"]).replace("|", "/").replace("\n", " ")[:64]
             price = float(item["price"])
             direction = str(item.get("direction", "NEUTRAL")).upper()
             kind = str(item.get("kind", "level")).upper()
