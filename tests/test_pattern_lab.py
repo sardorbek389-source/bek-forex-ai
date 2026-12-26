@@ -42,3 +42,9 @@ def test_extended_laboratory_exports_indicator_and_gann_levels():
     assert {"EMA_9", "EMA_200", "BB_UPPER", "BB_LOWER", "GANN_UP_1X1", "GANN_DN_1X1"} <= keys
     assert {"rsi_14", "williams_r_14", "roc_12_pct", "adx_14", "atr_14"} <= set(result["indicators"])
 
+
+
+def test_scanner_exposes_all_requested_analysis_timeframes():
+    from app.scanner import Scanner
+    assert Scanner.TIMEFRAMES == ["1min", "5min", "15min", "30min", "1h", "4h", "1day"]
+    assert {"1h", "4h", "1d"} <= set(Scanner.HORIZON_INTERVALS)
