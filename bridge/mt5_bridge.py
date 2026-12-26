@@ -110,6 +110,26 @@ def startup():
         log.warning("MT5 is not ready at desktop startup: %s", mt5.last_error())
 
 
+@app.post("/api/connect", dependencies=[Depends(authorize)])
+def connect():
+    """Explicit first-run connection check. This bridge is strictly read-only."""
+    ensure_terminal()
+    account = mt5.account_info()
+    if account is None:
+        raise HTTPException(
+            status_code=503,
+            detail="MT5 terminal ochiq, lekin hisobga kirmagansiz. MT5 ichida demo hisobga login qiling; BEK FOREX AI order ochmaydi.",
+        )
+    return {
+        "ok": True,
+        "terminal_connected": True,
+        "account_logged_in": True,
+        "account_server": getattr(account, "server", None),
+        "account_currency": getattr(account, "currency", None),
+        "read_only_bridge": True,
+    }
+
+
 @app.on_event("shutdown")
 def shutdown():
     mt5.shutdown()
