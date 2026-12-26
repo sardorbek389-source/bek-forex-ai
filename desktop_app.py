@@ -312,10 +312,10 @@ class MainWindow(QMainWindow):
         self.connect_button.setText("QAYTA ULASH")
         self.connection.setText("MT5 ulanmagan")
         self.report.setPlainText(
-            "MT5 ga ulanish yakunlanmadi.\\n\\n" + error
-            + "\\n\\n1. MetaTrader 5 ni oching.\\n"
-            + "2. Demo hisobga login qiling — kompyuter faqat tahlil qiladi, order ochmaydi.\\n"
-            + "3. Market Watch ichida XAUUSD narxi yangilanayotganini tekshiring.\\n"
+            "MT5 ga ulanish yakunlanmadi.\n\n" + error
+            + "\n\n1. MetaTrader 5 ni oching.\n"
+            + "2. Demo hisobga login qiling — kompyuter faqat tahlil qiladi, order ochmaydi.\n"
+            + "3. Market Watch ichida XAUUSD narxi yangilanayotganini tekshiring.\n"
             + "4. QAYTA ULASH tugmasini bosing."
         )
 
