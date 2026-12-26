@@ -299,12 +299,21 @@ class MainWindow(QMainWindow):
             self.connection.setText(f"MT5 bridge xatosi: {exc}")
 
     def _find_mt5_terminal(self):
-        # Reuse the saved terminal path; discover it automatically on first run.
+        # Reuse the saved path; otherwise prefer the terminal already attached to MT5 Python.
         saved = self.settings.value("mt5_terminal_path", "", type=str)
         if saved and Path(saved).is_file():
             return saved
 
         candidates = []
+        try:
+            import MetaTrader5 as mt5
+            info = mt5.terminal_info()
+            active_dir = str(getattr(info, "path", "") or "")
+            if active_dir:
+                root = Path(active_dir)
+                candidates.extend([str(root / "terminal64.exe"), str(root / "terminal.exe")])
+        except Exception:
+            pass
         if sys.platform == "win32":
             import winreg
             for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
