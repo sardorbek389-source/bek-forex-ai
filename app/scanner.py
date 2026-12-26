@@ -19,7 +19,7 @@ from app.storage import SignalStore
 
 class Scanner:
     TIMEFRAMES = ["1min", "5min", "15min", "30min", "1h", "4h", "1day"]
-    HORIZON_INTERVALS = {"1m": "1min", "5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
+    HORIZON_INTERVALS = {"1m": "1min", "5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min", "1h": "1h", "4h": "4h", "1d": "1day"}
 
     def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int, reviewer: OpenAITradeReviewer | None = None, calendar=None, settings=None):
         self.market, self.store, self.threshold = market, store, threshold
@@ -45,6 +45,7 @@ class Scanner:
             "1min": pd.Timedelta(minutes=1), "5min": pd.Timedelta(minutes=5),
             "15min": pd.Timedelta(minutes=15), "30min": pd.Timedelta(minutes=30),
             "1h": pd.Timedelta(hours=1), "4h": pd.Timedelta(hours=4),
+            "1day": pd.Timedelta(days=1),
         }
         duration = durations.get(interval)
         if duration is None or df.empty or "datetime" not in df.columns:
