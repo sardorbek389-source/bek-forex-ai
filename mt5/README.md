@@ -2,27 +2,26 @@
 
 ## Qanday ishlaydi
 
-1. Birinchi marta MT5 terminalini oching va demo hisobga kiring. BEK FOREX AI faqat bozor narxlari va shamlarini o'qiydi; kompyuterdan BUY/SELL order ochmaydi. Demo hisob narx ma'lumotlari uchun yetarli.
-2. MT5'da login ma'lumotlarini saqlashni yoqing. BEK FOREX AI MT5'ning lokal Python integratsiyasi orqali shu terminaldan ma'lumot oladi; alohida API kalit yoki Twelve Data obunasi kerak emas.
-3. BEK FOREX AI desktop ilovasini ishga tushiring. Birinchi ochilganda **MT5'NI ULASH** tugmasini bosing. Ulanish uzilsa **QAYTA ULASH** tugmasi paydo bo'ladi. Ilova MT5 terminaliga lokal, faqat o'qish huquqidagi bridge orqali ulanadi.
-4. Ilova tanlangan timeframe (1m, 5m yoki 15m) bo'yicha yangi yopilgan shamni har 5 soniyada tekshiradi. Yangi sham aniqlanganda tahlilni avtomatik boshlaydi. Istalgan vaqtda **TAHLIL QILISH** tugmasini qo'lda ham bosish mumkin.
-5. Tahlil natijasi ENTRY, SL va TP1–TP3 darajalarini o'z ichiga olsa, u MT5 umumiy Common Files papkasiga yoziladi.
+1. MT5 terminali kompyuterda ochiq va broker/demo hisobiga kirilgan bo‘lsin. BEK FOREX AI faqat bozor ma’lumotlarini o‘qiydi; BUY/SELL order ochmaydi.
+2. BEK FOREX AI desktop ilovasini oching va **MT5'NI ULASH** tugmasini bosing. Ilova avval saqlangan terminal yo‘lini, keyin MT5 Python integratsiyasida allaqachon ochiq turgan terminalni aniqlaydi. Terminal yopiq bo‘lsa, topilgan terminalni ishga tushiradi. Birinchi marta topilmasa, terminal64.exe manzilini bir marta tanlaysiz; u saqlanadi.
+3. Ulanish bridge orqali faqat tanlangan terminalga amalga oshadi. XAUUSD nomi brokerda XAUUSD.a yoki XAUUSDm kabi bo‘lsa, ilova mos nomni topishga urinadi. Topilmasa, Market Watch'dagi aniq nom/mapping kerak bo‘ladi.
+4. Ilova M1, M5, M15, M30, H1, H4 va D1 kontekstini hisoblaydi. Entry timeframe tanlovi M1, M5, M10, M15, M30, H1, H4 yoki D1 bo‘lishi mumkin. Yangi yopilgan shamni har 5 soniyada tekshiradi va yangi sham paydo bo‘lganda qayta tahlil qiladi.
+5. Tahlil natijalari ilova hisobotida pattern nomi, yo‘nalish, holat va indikator qiymatlari bilan ko‘rsatiladi. ENTRY/SL/TP darajalari va 80 tagacha gorizontal narx belgilari MT5 Common Files orqali overlay'ga uzatiladi.
 
-## Grafik overlay'ni o'rnatish
+## Grafik overlay'ni o‘rnatish
 
-1. BEK FOREX AI o'rnatilgan papkadan **MT5 Integration** papkasini oching.
+1. BEK FOREX AI o‘rnatilgan papkadan **MT5 Integration** papkasini oching.
 2. MT5 terminalida **File → Open Data Folder** ni bosing.
-3. **MQL5 → Experts** papkasini oching va `BEK_FOREX_AI_Overlay.mq5` faylini shu yerga nusxalang.
-4. MetaEditor'da faylni ochib **F7** bosing. Kompilyatsiya xatosiz tugashi kerak.
+3. **MQL5 → Experts** papkasiga BEK_FOREX_AI_Overlay.mq5 faylini nusxalang.
+4. MetaEditor'da faylni ochib **F7** bosing; kompilyatsiya muvaffaqiyatli tugashi kerak.
 5. MT5'da Navigator → Expert Advisors → Refresh qiling.
-6. **BEK_FOREX_AI_Overlay** EA'ni kerakli XAUUSD grafikiga tashlang.
-7. BEK FOREX AI ilovasi ishlayotganida chiziqlar avtomatik yangilanadi. Ilova yopilganda eski darajalar tozalanadi.
+6. **BEK_FOREX_AI_Overlay** EA'ni XAUUSD grafikiga qo‘ying.
 
 ## Xavfsizlik va cheklovlar
 
-- Bridge faqat `127.0.0.1` loopback manzilida ishlaydi; portni internetga ochmang.
-- Overlay faqat ENTRY/SL/TP chiziqlarini chizadi. Hech qachon order ochmaydi, o'zgartirmaydi yoki yopmaydi.
-- MT5 brokerga ulanmagan, quote eskirgan yoki yopilgan shamlar yetarli bo'lmasa, signal bloklanadi.
-- Ilova tanlangan timeframe'ning yangi yopilgan shamida avtomatik tahlil qiladi; tahlil davom etayotganida kelgan keyingi shamlar oxirgi tahlil tugagach qayta tekshiriladi.
-- Windows startup opsiyasi yoqilgan bo'lsa, BEK FOREX AI Windows login paytida ishga tushadi. MT5 Python integratsiyasi terminalni ishga tushirishga urinadi; broker sessiyasi saqlanmagan bo'lsa, MT5 ichida qayta login qilish kerak.
-- MetaEditor kompilyatsiyasi va broker demo hisobidagi yakuniy tekshiruv foydalanuvchining Windows kompyuterida bajarilishi shart.
+- Bridge faqat 127.0.0.1 loopback manzilida ishlaydi; portni internetga ochmang.
+- Overlay faqat grafik obyektlarini chizadi. Hech qachon order ochmaydi, o‘zgartirmaydi yoki yopmaydi.
+- Elliott, harmonik, Gann, Wyckoff/VSA va ayrim SMC/ICT natijalari soddalashtirilgan OHLC/tick-volume heuristik kandidatlardir; kafolatlangan pattern yoki signal emas.
+- Haqiqiy footprint/CVD, Level-2 order book, futures open interest/COT va cross-market data broker yoki alohida data feed bermasa mavjud bo‘lmaydi. Ilova bunday ma’lumotni o‘ylab topmaydi.
+- MT5 brokerga ulanmagan, quote eskirgan yoki yopilgan shamlar yetarli bo‘lmasa, signal bloklanadi.
+- MetaEditor kompilyatsiyasi va haqiqiy demo hisobidagi yakuniy ulanish sinovi Windows kompyuterida tekshirilishi shart.
