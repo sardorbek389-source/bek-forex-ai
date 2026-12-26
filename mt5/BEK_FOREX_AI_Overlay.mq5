@@ -72,6 +72,50 @@ void DrawLevel(const string key, const string caption,
    }
 }
 
+void DrawAnnotations()
+{
+   int handle = FileOpen(InpAnalysisFile, FILE_READ|FILE_CSV|FILE_COMMON|FILE_ANSI, '|');
+   if(handle == INVALID_HANDLE) return;
+   int count = 0;
+   while(!FileIsEnding(handle) && count < 80)
+   {
+      string key = FileReadString(handle);
+      if(FileIsEnding(handle)) break;
+      string priceText = FileReadString(handle);
+      string caption = FileReadString(handle);
+      string direction = FileReadString(handle);
+      string kind = FileReadString(handle);
+      double price = StringToDouble(priceText);
+      if(price <= 0.0 || key == "") continue;
+      color lineColor = clrSilver;
+      if(direction == "BUY") lineColor = clrLimeGreen;
+      else if(direction == "SELL") lineColor = clrTomato;
+      else if(kind == "FIBONACCI") lineColor = clrGold;
+      string objectName = PREFIX + "AN_" + key;
+      if(ObjectCreate(0, objectName, OBJ_HLINE, 0, 0, price))
+      {
+         ObjectSetInteger(0, objectName, OBJPROP_COLOR, lineColor);
+         ObjectSetInteger(0, objectName, OBJPROP_STYLE, STYLE_DOT);
+         ObjectSetInteger(0, objectName, OBJPROP_WIDTH, 1);
+         ObjectSetInteger(0, objectName, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, objectName, OBJPROP_HIDDEN, true);
+      }
+      datetime labelTime = TimeCurrent() + (datetime)(PeriodSeconds(_Period) * InpLabelBarsAhead);
+      string labelName = objectName + "_LABEL";
+      if(ObjectCreate(0, labelName, OBJ_TEXT, 0, labelTime, price))
+      {
+         ObjectSetString(0, labelName, OBJPROP_TEXT, caption);
+         ObjectSetInteger(0, labelName, OBJPROP_COLOR, lineColor);
+         ObjectSetInteger(0, labelName, OBJPROP_FONTSIZE, 8);
+         ObjectSetInteger(0, labelName, OBJPROP_ANCHOR, ANCHOR_LEFT);
+         ObjectSetInteger(0, labelName, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, labelName, OBJPROP_HIDDEN, true);
+      }
+      count++;
+   }
+   FileClose(handle);
+}
+
 void RefreshOverlay()
 {
    string symbol, direction, stamp;
