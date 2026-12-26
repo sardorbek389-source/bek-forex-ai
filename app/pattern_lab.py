@@ -306,6 +306,48 @@ def analyze_chart_patterns(frame: pd.DataFrame) -> dict:
         line("OTE_62", "OTE 62%", hi-span*0.62, "NEUTRAL", "fibonacci")
         line("OTE_79", "OTE 79%", hi-span*0.79, "NEUTRAL", "fibonacci")
 
+    # Additional classical formations: rectangle, flags/pennants, cup/handle and V/U reversals.
+    consolidation = d.tail(20)
+    cons_range = float(consolidation.high.max()-consolidation.low.min())
+    if cons_range <= 2.2*atr:
+        add("Rectangle / trading range", "NEUTRAL", "candidate",
+            f"20-bar range width {cons_range:.3f}; breakout direction not confirmed")
+        line("RECT_TOP", "Rectangle range high", float(consolidation.high.max()), "SELL", "pattern")
+        line("RECT_BOTTOM", "Rectangle range low", float(consolidation.low.min()), "BUY", "pattern")
+    impulse = d.iloc[-30:-15]
+    flag = d.iloc[-15:]
+    if len(impulse) == 15 and len(flag) == 15:
+        impulse_move = float(impulse.close.iloc[-1]-impulse.open.iloc[0])
+        flag_range = float(flag.high.max()-flag.low.min())
+        if abs(impulse_move) >= 3*atr and flag_range <= abs(impulse_move)*0.55:
+            if impulse_move > 0:
+                add("Bull Flag candidate", "BUY", "candidate", "Strong upward pole followed by a narrow consolidation")
+            else:
+                add("Bear Flag candidate", "SELL", "candidate", "Strong downward pole followed by a narrow consolidation")
+    cup_window = d.tail(80)
+    if len(cup_window) == 80:
+        left_rim = float(cup_window.high.iloc[:20].max())
+        cup_low = float(cup_window.low.iloc[20:60].min())
+        right_rim = float(cup_window.high.iloc[60:70].max())
+        handle_low = float(cup_window.low.iloc[70:].min())
+        depth = max(left_rim-cup_low, 1e-9)
+        if abs(left_rim-right_rim) <= 0.8*atr and handle_low >= right_rim-0.5*depth:
+            add("Cup and Handle candidate", "BUY", "candidate",
+                "Rims are aligned and handle retracement is limited; breakout still required")
+            line("CUP_RIM", "Cup rim / breakout", (left_rim+right_rim)/2, "BUY", "pattern")
+    first_half = c.iloc[-40:-20]
+    second_half = c.iloc[-20:]
+    if len(first_half) == 20 and len(second_half) == 20:
+        left_mid, center, right_mid = float(first_half.mean()), float(c.iloc[-40:-20].min()), float(second_half.mean())
+        if center < min(left_mid, right_mid)-0.8*atr and abs(left_mid-right_mid) <= 1.2*atr:
+            add("Rounding Bottom candidate", "BUY", "candidate", "Broad U-shaped recovery; neckline breakout required")
+    prior_move = float(c.iloc[-11]-c.iloc[-21])
+    current_move = float(c.iloc[-1]-c.iloc[-11])
+    if prior_move < -2.5*atr and current_move > 1.5*atr:
+        add("V-Reversal bullish candidate", "BUY", "candidate", "Sharp downside impulse followed by upside recovery")
+    elif prior_move > 2.5*atr and current_move < -1.5*atr:
+        add("V-Reversal bearish candidate", "SELL", "candidate", "Sharp upside impulse followed by downside recovery")
+
     # Harmonic X-A-B-C-D candidates from five alternating confirmed pivots.
     pivots = sorted([(i, v, "H") for i, v in highs] + [(i, v, "L") for i, v in lows])
     if len(pivots) >= 5:
