@@ -5,10 +5,12 @@ This is a separate desktop entry point. It does not start Telegram, does not use
 ## Current scope
 - PySide6 Windows dashboard.
 - Local MT5 read-only bridge bound to 127.0.0.1:8765.
-- XAU/USD, EUR/USD, GBP/USD and USD/JPY symbol selection (broker symbol mappings may need adjustment).
-- Closed-candle analysis through the existing strategy scanner.
+- XAU/USD, EUR/USD, GBP/USD and USD/JPY symbol selection; XAUUSD suffixes/prefixes are detected when possible.
+- M1, M5, M10, M15, M30, H1, H4 and D1 scan horizons; all M1/M5/M15/M30/H1/H4/D1 context frames are evaluated.
+- Closed-candle analysis through the 19-family strategy scanner and extended chart-pattern/indicator laboratory.
+- Pattern candidates and indicator diagnostics are shown in the report; up to 80 horizontal price annotations are exported to the MT5 overlay.
 - SQLite signal history under %APPDATA%\BEK FOREX AI.
-- Automatic refresh every 60 seconds while the app is open.
+- Automatic refresh on each newly closed selected-timeframe candle (polled every 5 seconds).
 
 ## Requirements
 - Windows 10/11 x64.
