@@ -32,6 +32,7 @@ class Scanner:
         # closed-candle technical engine and its risk filters.
         self.last_scan_candle: str | None = None
         self.last_signal_reasons: list[str] = []
+        self.last_analysis: dict = {}
 
     @staticmethod
     def _fmt(value: float, symbol: str) -> str:
@@ -175,6 +176,7 @@ class Scanner:
         history_24h = frames["5min"]
         strategy = analyze_previous_24h(history_24h)
         advanced = evaluate_strategy_families(selected_df.tail(220))
+        self.last_analysis = advanced.get("pattern_analysis", {})
         merged_votes = dict(advanced["votes"])
         strategy["strategy_votes"] = merged_votes
         strategy["strategy_reasons"] = [
