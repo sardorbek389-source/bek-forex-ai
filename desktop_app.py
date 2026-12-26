@@ -226,7 +226,7 @@ class MainWindow(QMainWindow):
         self.symbol = QComboBox()
         self.symbol.addItems(["XAU/USD"])
         self.timeframe = QComboBox()
-        self.timeframe.addItems(["1m", "5m", "15m"])
+        self.timeframe.addItems(["1m", "5m", "10m", "15m", "30m", "1h", "4h", "1d"])
         self.scan_button = QPushButton("TAHLIL QILISH")
         self.scan_button.clicked.connect(self.start_scan)
         header.addWidget(brand)
