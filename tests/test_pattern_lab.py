@@ -34,3 +34,11 @@ def test_requires_sufficient_closed_candles():
     import pytest
     with pytest.raises(ValueError):
         analyze_chart_patterns(candles(40))
+
+
+def test_extended_laboratory_exports_indicator_and_gann_levels():
+    result = analyze_chart_patterns(candles())
+    keys = {item["key"] for item in result["objects"]}
+    assert {"EMA_9", "EMA_200", "BB_UPPER", "BB_LOWER", "GANN_UP_1X1", "GANN_DN_1X1"} <= keys
+    assert {"rsi_14", "williams_r_14", "roc_12_pct", "adx_14", "atr_14"} <= set(result["indicators"])
+
