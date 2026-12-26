@@ -1,5 +1,5 @@
 #define MyAppName "BEK FOREX AI"
-#define MyAppVersion "0.2.3"
+#define MyAppVersion "0.2.4"
 #define MyAppPublisher "BEK FOREX AI"
 #define MyAppExeName "BEK FOREX AI.exe"
 
