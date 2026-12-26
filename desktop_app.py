@@ -121,7 +121,7 @@ class CandleWatchWorker(QThread):
             except Exception as exc:
                 message = str(exc)
                 if message != last_error:
-                    self.status.emit(f"MT5 M1 kuzatuvi: {message}")
+                    self.status.emit(f"MT5 {timeframe} kuzatuvi: {message}")
                     last_error = message
             self._stop_event.wait(self.poll_seconds)
 
@@ -164,7 +164,7 @@ class MainWindow(QMainWindow):
         self.connection = QLabel("MT5: ulanmoqda…")
         self.connection.setObjectName("muted")
         self.symbol = QComboBox()
-        self.symbol.addItems(["XAU/USD", "EUR/USD", "GBP/USD", "USD/JPY"])
+        self.symbol.addItems(["XAU/USD"])
         self.timeframe = QComboBox()
         self.timeframe.addItems(["1m", "5m", "15m"])
         self.scan_button = QPushButton("TAHLIL QILISH")
