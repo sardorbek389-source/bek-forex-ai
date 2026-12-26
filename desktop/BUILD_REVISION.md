@@ -1,2 +1,2 @@
-Desktop build revision: 0.2.2
-Adds first-launch MT5 connect/reconnect button and an authenticated read-only connection check.
+Desktop build revision: 0.2.3
+Adds one-click MT5 auto-launch, remembers the terminal executable path, and retries connection while the terminal starts.
