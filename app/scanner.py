@@ -18,7 +18,7 @@ from app.storage import SignalStore
 
 
 class Scanner:
-    TIMEFRAMES = ["1min", "5min", "15min", "1h", "4h"]
+    TIMEFRAMES = ["1min", "5min", "15min", "30min", "1h", "4h", "1day"]
     HORIZON_INTERVALS = {"1m": "1min", "5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
 
     def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int, reviewer: OpenAITradeReviewer | None = None, calendar=None, settings=None):
@@ -101,8 +101,10 @@ class Scanner:
                 "1min": pd.Timedelta(minutes=3),
                 "5min": pd.Timedelta(minutes=15),
                 "15min": pd.Timedelta(minutes=45),
+                "30min": pd.Timedelta(hours=1, minutes=30),
                 "1h": pd.Timedelta(hours=3),
                 "4h": pd.Timedelta(hours=12),
+                "1day": pd.Timedelta(days=3),
             }[timeframe]
             latest_stamp = pd.to_datetime(df.datetime.iloc[-1], utc=True)
             age = pd.Timestamp.now(tz="UTC") - latest_stamp
