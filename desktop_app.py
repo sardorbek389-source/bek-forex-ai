@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
 import subprocess
@@ -23,7 +24,7 @@ DB_PATH = APP_DIR / "signals.sqlite3"
 
 
 class ScanWorker(QThread):
-    completed = Signal(str, bytes)
+    completed = Signal(str, bytes, str)
     failed = Signal(str)
 
     def __init__(self, symbol: str, timeframe: str, token: str):
@@ -52,10 +53,10 @@ class ScanWorker(QThread):
                     settings.min_signal_confidence, reviewer=None, calendar=None, settings=settings
                 )
                 message = await scanner.scan(self.symbol, self.timeframe)
-                return message, scanner.last_chart or b""
+                return message, scanner.last_chart or b"", json.dumps(scanner.last_analysis, ensure_ascii=False)
 
-            message, chart = asyncio.run(execute())
-            self.completed.emit(message, chart)
+            message, chart, analysis_json = asyncio.run(execute())
+            self.completed.emit(message, chart, analysis_json)
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -438,13 +439,15 @@ class MainWindow(QMainWindow):
         self.worker.failed.connect(self.on_error)
         self.worker.start()
 
-    def on_scan(self, message, image):
+    def on_scan(self, message, image, analysis_json):
         self.scan_button.setEnabled(True)
         self.scan_button.setText("TAHLIL QILISH")
         self.report.setPlainText(message)
         try:
             from desktop.mt5_chart_publisher import publish_signal
             publish_signal(self.symbol.currentText(), message)
+            from desktop.mt5_chart_publisher import publish_analysis
+            publish_analysis(self.symbol.currentText(), analysis_json)
         except Exception as exc:
             self.connection.setText(f"MT5 overlay fayliga yozilmadi: {exc}")
         upper = message.upper()
