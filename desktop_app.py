@@ -58,6 +58,51 @@ class ScanWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class ConnectWorker(QThread):
+    connected = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, token: str, bridge_error: str = ""):
+        super().__init__()
+        self.token = token
+        self.bridge_error = bridge_error
+
+    def run(self):
+        import time
+        import httpx
+
+        headers = {"Authorization": f"Bearer {self.token}"}
+        deadline = time.monotonic() + 8
+        last_error = "Lokal bridge javob bermadi."
+        while time.monotonic() < deadline:
+            try:
+                response = httpx.post(
+                    "http://127.0.0.1:8765/api/connect",
+                    headers=headers,
+                    timeout=3.0,
+                )
+                if response.is_success:
+                    self.connected.emit("MT5 terminal ulandi.")
+                    return
+                try:
+                    detail = response.json().get("detail", response.text)
+                except Exception:
+                    detail = response.text
+                self.failed.emit(str(detail))
+                return
+            except (httpx.ConnectError, httpx.TimeoutException) as exc:
+                last_error = str(exc)
+                time.sleep(0.4)
+            except Exception as exc:
+                self.failed.emit(str(exc))
+                return
+
+        diagnostic = (" Bridge import/start xatosi: " + self.bridge_error) if self.bridge_error else ""
+        self.failed.emit(
+            "Lokal MT5 bridge ishga tushmadi: " + last_error + diagnostic
+        )
+
+
 class CandleWatchWorker(QThread):
     """Poll the selected broker timeframe and emit once per newly closed candle."""
     candle_closed = Signal(str)
@@ -136,16 +181,18 @@ class MainWindow(QMainWindow):
         self.bridge_server = None
         self.bridge_thread = None
         self.worker = None
-        self._build_ui()
-        self._start_bridge()
+        self.connect_worker = None
+        self.bridge_error = ""
+        self.mt5_connected = False
         self._pending_candle_scan = False
+        self._build_ui()
         self.watch = CandleWatchWorker(self.token, self.symbol.currentText(), poll_seconds=5)
         self.watch.candle_closed.connect(self.on_new_candle)
         self.watch.status.connect(self.on_watch_status)
         self.symbol.currentTextChanged.connect(self.watch.set_symbol)
         self.timeframe.currentTextChanged.connect(self.watch.set_timeframe)
         self.watch.set_timeframe(self.timeframe.currentText())
-        self.watch.start()
+        self._start_bridge()
 
     def _build_ui(self):
         self.setStyleSheet("""
@@ -161,8 +208,10 @@ class MainWindow(QMainWindow):
         header = QHBoxLayout()
         brand = QLabel("BEK FOREX AI")
         brand.setStyleSheet("font-size:24px;font-weight:800;color:#55d6e8;")
-        self.connection = QLabel("MT5: ulanmoqda…")
+        self.connection = QLabel("MT5 ulanmagan — boshlash uchun MT5'NI ULASH tugmasini bosing")
         self.connection.setObjectName("muted")
+        self.connect_button = QPushButton("MT5'NI ULASH")
+        self.connect_button.clicked.connect(self.connect_mt5)
         self.symbol = QComboBox()
         self.symbol.addItems(["XAU/USD"])
         self.timeframe = QComboBox()
@@ -172,6 +221,7 @@ class MainWindow(QMainWindow):
         header.addWidget(brand)
         header.addStretch()
         header.addWidget(self.connection)
+        header.addWidget(self.connect_button)
         header.addWidget(QLabel("Instrument"))
         header.addWidget(self.symbol)
         header.addWidget(QLabel("Entry TF"))
@@ -232,12 +282,50 @@ class MainWindow(QMainWindow):
             self.bridge_server = uvicorn.Server(config)
             self.bridge_thread = threading.Thread(target=self.bridge_server.run, daemon=True)
             self.bridge_thread.start()
-            self.connection.setText("MT5: lokal bridge ishga tushmoqda…")
+            self.connection.setText("MT5 bridge tayyor — MT5'NI ULASH tugmasini bosing")
         except Exception as exc:
+            self.bridge_error = repr(exc)
             self.connection.setText(f"MT5 bridge xatosi: {exc}")
+
+    def connect_mt5(self):
+        if self.connect_worker and self.connect_worker.isRunning():
+            return
+        self.connect_button.setEnabled(False)
+        self.connect_button.setText("ULANMOQDA…")
+        self.connection.setText("MT5 terminal va demo hisob tekshirilmoqda…")
+        self.connect_worker = ConnectWorker(self.token, self.bridge_error)
+        self.connect_worker.connected.connect(self.on_connected)
+        self.connect_worker.failed.connect(self.on_connect_failed)
+        self.connect_worker.start()
+
+    def on_connected(self, message):
+        self.mt5_connected = True
+        self.connection.setText("MT5 ulandi • faqat o'qish rejimi")
+        self.connect_button.setVisible(False)
+        if not self.watch.isRunning():
+            self.watch.start()
+        QTimer.singleShot(300, self.start_scan)
+
+    def on_connect_failed(self, error):
+        self.mt5_connected = False
+        self.connect_button.setEnabled(True)
+        self.connect_button.setText("QAYTA ULASH")
+        self.connection.setText("MT5 ulanmagan")
+        self.report.setPlainText(
+            "MT5 ga ulanish yakunlanmadi.\\n\\n" + error
+            + "\\n\\n1. MetaTrader 5 ni oching.\\n"
+            + "2. Demo hisobga login qiling — kompyuter faqat tahlil qiladi, order ochmaydi.\\n"
+            + "3. Market Watch ichida XAUUSD narxi yangilanayotganini tekshiring.\\n"
+            + "4. QAYTA ULASH tugmasini bosing."
+        )
 
     def on_watch_status(self, message):
         self.connection.setText(message)
+        if self.mt5_connected and ("HTTP" in message or "Connection" in message or "ulanmagan" in message.lower()):
+            self.mt5_connected = False
+            self.connect_button.setVisible(True)
+            self.connect_button.setEnabled(True)
+            self.connect_button.setText("QAYTA ULASH")
 
     def on_new_candle(self, stamp):
         self.connection.setText(f"MT5 ulandi • yangi yopilgan {self.timeframe.currentText()} sham: {stamp}")
@@ -247,6 +335,9 @@ class MainWindow(QMainWindow):
         self.start_scan()
 
     def start_scan(self):
+        if not self.mt5_connected:
+            self.connect_mt5()
+            return
         if self.worker and self.worker.isRunning():
             self._pending_candle_scan = True
             return
@@ -308,9 +399,11 @@ class MainWindow(QMainWindow):
             publish_signal(self.symbol.currentText(), "NO TRADE")
         except Exception:
             pass
-        if self.watch:
+        if self.watch and self.watch.isRunning():
             self.watch.stop()
             self.watch.wait(6000)
+        if self.connect_worker and self.connect_worker.isRunning():
+            self.connect_worker.wait(3000)
         if self.bridge_server:
             self.bridge_server.should_exit = True
         if self.bridge_thread:
