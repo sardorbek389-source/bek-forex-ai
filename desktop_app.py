@@ -442,7 +442,27 @@ class MainWindow(QMainWindow):
     def on_scan(self, message, image, analysis_json):
         self.scan_button.setEnabled(True)
         self.scan_button.setText("TAHLIL QILISH")
-        self.report.setPlainText(message)
+        try:
+            analysis = json.loads(analysis_json or "{}")
+            patterns = analysis.get("patterns", []) if isinstance(analysis, dict) else []
+            pattern_lines = [
+                f"- {item.get('name', 'Pattern')}: {item.get('direction', 'NEUTRAL')} "
+                f"[{item.get('status', 'candidate')}] {item.get('detail', '')}".strip()
+                for item in patterns[:35] if isinstance(item, dict)
+            ]
+            indicators = analysis.get("indicators", {}) if isinstance(analysis, dict) else {}
+            unavailable = analysis.get("data_requirements", {}) if isinstance(analysis, dict) else {}
+            extra = ["", "PATTERN LAB — yopilgan shamlar asosida"]
+            extra.extend(pattern_lines or ["- Hozir tasdiqlangan pattern topilmadi."])
+            if indicators:
+                extra.extend(["", "INDIKATORLAR"])
+                extra.extend([f"- {key}: {value}" for key, value in indicators.items() if value is not None])
+            if unavailable:
+                extra.extend(["", "ALOHAIDA DATA TALAB QILADIGAN METODLAR"])
+                extra.extend([f"- {key}: {value}" for key, value in unavailable.items()])
+            self.report.setPlainText(message + "\n".join(extra))
+        except Exception:
+            self.report.setPlainText(message)
         try:
             from desktop.mt5_chart_publisher import publish_signal
             publish_signal(self.symbol.currentText(), message)
