@@ -361,18 +361,20 @@ class MainWindow(QMainWindow):
             return
         self.connect_button.setEnabled(False)
         self.connect_button.setText("MT5 OCHILMOQDA…")
-        self.connection.setText("MetaTrader 5 avtomatik tekshirilmoqda…")
+        self.connection.setText("MetaTrader 5 terminali aniqlanmoqda…")
+        terminal_path = self._find_mt5_terminal()
+        if not terminal_path:
+            self.connect_button.setEnabled(True)
+            self.connect_button.setText("MT5'NI ULASH")
+            self.connection.setText("MT5 terminal manzili tanlanmadi")
+            self.report.setPlainText(
+                "MetaTrader 5 terminali topilmadi. terminal64.exe faylini bir marta tanlang. "
+                "Manzil saqlanadi va keyingi safar qayta so'ralmaydi."
+            )
+            return
+        # Pin the local bridge to the exact terminal selected/saved by this app.
+        os.environ["MT5_TERMINAL_PATH"] = terminal_path
         if not self._mt5_process_running():
-            terminal_path = self._find_mt5_terminal()
-            if not terminal_path:
-                self.connect_button.setEnabled(True)
-                self.connect_button.setText("MT5'NI ULASH")
-                self.connection.setText("MT5 terminal manzili tanlanmadi")
-                self.report.setPlainText(
-                    "MetaTrader 5 terminali topilmadi. terminal64.exe faylini bir marta tanlang. "
-                    "Manzil saqlanadi va keyingi safar qayta so'ralmaydi."
-                )
-                return
             try:
                 subprocess.Popen([terminal_path], close_fds=True)
             except Exception as exc:
