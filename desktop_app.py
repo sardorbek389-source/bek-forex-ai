@@ -4,14 +4,16 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
+import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtCore import QSettings, QThread, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QMainWindow, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -72,7 +74,7 @@ class ConnectWorker(QThread):
         import httpx
 
         headers = {"Authorization": f"Bearer {self.token}"}
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 60
         last_error = "Lokal bridge javob bermadi."
         while time.monotonic() < deadline:
             try:
@@ -85,10 +87,17 @@ class ConnectWorker(QThread):
                     self.connected.emit("MT5 terminal ulandi.")
                     return
                 try:
-                    detail = response.json().get("detail", response.text)
+                    detail = str(response.json().get("detail", response.text))
                 except Exception:
                     detail = response.text
-                self.failed.emit(str(detail))
+                lowered = detail.lower()
+                if response.status_code == 503 and not any(
+                    phrase in lowered for phrase in ("hisobga kirmagansiz", "demo hisobga login")
+                ):
+                    last_error = detail
+                    time.sleep(1.0)
+                    continue
+                self.failed.emit(detail)
                 return
             except (httpx.ConnectError, httpx.TimeoutException) as exc:
                 last_error = str(exc)
@@ -178,6 +187,7 @@ class MainWindow(QMainWindow):
         self.resize(1440, 900)
         self.setMinimumSize(1100, 700)
         self.token = secrets.token_urlsafe(32)
+        self.settings = QSettings("BEK", "BEK FOREX AI")
         self.bridge_server = None
         self.bridge_thread = None
         self.worker = None
@@ -287,12 +297,87 @@ class MainWindow(QMainWindow):
             self.bridge_error = repr(exc)
             self.connection.setText(f"MT5 bridge xatosi: {exc}")
 
+    def _find_mt5_terminal(self):
+        # Reuse the saved terminal path; discover it automatically on first run.
+        saved = self.settings.value("mt5_terminal_path", "", type=str)
+        if saved and Path(saved).is_file():
+            return saved
+
+        candidates = []
+        if sys.platform == "win32":
+            import winreg
+            for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+                for view in (getattr(winreg, "KEY_WOW64_64KEY", 0), getattr(winreg, "KEY_WOW64_32KEY", 0)):
+                    try:
+                        root = winreg.OpenKey(hive, r"SOFTWARE\MetaQuotes\MetaTrader 5", 0, winreg.KEY_READ | view)
+                        try:
+                            install_dir, _ = winreg.QueryValueEx(root, "InstallLocation")
+                            candidates.append(str(Path(install_dir) / "terminal64.exe"))
+                        finally:
+                            winreg.CloseKey(root)
+                    except OSError:
+                        pass
+            for base in (os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", "")):
+                if base:
+                    candidates.extend([
+                        str(Path(base) / "MetaTrader 5" / "terminal64.exe"),
+                        str(Path(base) / "MetaTrader 5" / "terminal.exe"),
+                    ])
+        for candidate in candidates:
+            if candidate and Path(candidate).is_file():
+                self.settings.setValue("mt5_terminal_path", candidate)
+                return candidate
+
+        selected, _ = QFileDialog.getOpenFileName(
+            self, "MetaTrader 5 terminalini bir marta tanlang",
+            str(Path.home()), "MetaTrader terminal (terminal64.exe terminal.exe)"
+        )
+        if selected and Path(selected).is_file():
+            self.settings.setValue("mt5_terminal_path", selected)
+            return selected
+        return ""
+
+    @staticmethod
+    def _mt5_process_running():
+        if sys.platform != "win32":
+            return False
+        try:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            result = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq terminal64.exe", "/FO", "CSV", "/NH"],
+                capture_output=True, text=True, timeout=4, creationflags=flags,
+            )
+            return "terminal64.exe" in result.stdout.lower()
+        except Exception:
+            return False
+
     def connect_mt5(self):
         if self.connect_worker and self.connect_worker.isRunning():
             return
         self.connect_button.setEnabled(False)
+        self.connect_button.setText("MT5 OCHILMOQDA…")
+        self.connection.setText("MetaTrader 5 avtomatik tekshirilmoqda…")
+        if not self._mt5_process_running():
+            terminal_path = self._find_mt5_terminal()
+            if not terminal_path:
+                self.connect_button.setEnabled(True)
+                self.connect_button.setText("MT5'NI ULASH")
+                self.connection.setText("MT5 terminal manzili tanlanmadi")
+                self.report.setPlainText(
+                    "MetaTrader 5 terminali topilmadi. terminal64.exe faylini bir marta tanlang. "
+                    "Manzil saqlanadi va keyingi safar qayta so'ralmaydi."
+                )
+                return
+            try:
+                subprocess.Popen([terminal_path], close_fds=True)
+            except Exception as exc:
+                self.connect_button.setEnabled(True)
+                self.connect_button.setText("QAYTA ULASH")
+                self.connection.setText("MT5 ochilmadi")
+                self.report.setPlainText(f"MetaTrader 5 ni avtomatik ochib bo'lmadi: {exc}")
+                return
         self.connect_button.setText("ULANMOQDA…")
-        self.connection.setText("MT5 terminal va demo hisob tekshirilmoqda…")
+        self.connection.setText("MT5 ochildi. Terminal ulanishi 60 soniyagacha tekshiriladi…")
         self.connect_worker = ConnectWorker(self.token, self.bridge_error)
         self.connect_worker.connected.connect(self.on_connected)
         self.connect_worker.failed.connect(self.on_connect_failed)
