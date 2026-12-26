@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 TOKEN = os.environ.get("MT5_BRIDGE_TOKEN", "")
 HOST = os.environ.get("MT5_BRIDGE_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MT5_BRIDGE_PORT", "8765"))
+TERMINAL_PATH = os.environ.get("MT5_TERMINAL_PATH", "").strip()
 log = logging.getLogger("bek_forex_ai.mt5_bridge")
 SYMBOL_MAP = {
     "XAU/USD": os.environ.get("MT5_XAU_SYMBOL", "XAUUSD"),
@@ -62,9 +63,12 @@ def authorize(authorization: Annotated[str | None, Header()] = None):
 def ensure_terminal():
     """Reconnect to the local terminal on demand; never serve stale quotes."""
     terminal = mt5.terminal_info()
-    if terminal is None or not bool(getattr(terminal, "connected", False)):
+    expected_path = TERMINAL_PATH.lower().replace("/", "\\") if TERMINAL_PATH else ""
+    actual_path = str(getattr(terminal, "path", "") or "").lower().replace("/", "\\") if terminal else ""
+    if terminal is None or not bool(getattr(terminal, "connected", False)) or (expected_path and actual_path and expected_path not in actual_path):
         mt5.shutdown()
-        if not mt5.initialize():
+        initialized = mt5.initialize(path=TERMINAL_PATH) if TERMINAL_PATH else mt5.initialize()
+        if not initialized:
             raise HTTPException(
                 status_code=503,
                 detail=f"MT5 terminal disconnected; reconnect failed: {mt5.last_error()}",
@@ -82,8 +86,18 @@ def resolve_symbol(symbol: str) -> str:
     normalized = key if "/" in key else (key[:3] + "/" + key[3:] if len(key) == 6 else key)
     actual = SYMBOL_MAP.get(normalized, symbol.strip())
     info = mt5.symbol_info(actual)
+    if info is None and normalized == "XAU/USD":
+        # Common broker suffixes/prefixes: XAUUSD.a, XAUUSDm, GOLD, etc.
+        candidates = mt5.symbols_get() or ()
+        names = [item.name for item in candidates]
+        actual = next((name for name in names if name.upper() == "XAUUSD"), "")
+        if not actual:
+            actual = next((name for name in names if name.upper().startswith("XAUUSD")), "")
+        if not actual:
+            actual = next((name for name in names if name.upper() == "GOLD"), "")
+        info = mt5.symbol_info(actual) if actual else None
     if info is None:
-        raise HTTPException(status_code=404, detail=f"Broker symbol not found: {actual}. Set the correct MT5 symbol mapping.")
+        raise HTTPException(status_code=404, detail=f"Broker symbol not found: {actual or symbol}. Check broker's gold symbol in Market Watch.")
     if not info.visible and not mt5.symbol_select(actual, True):
         raise HTTPException(status_code=503, detail=f"Could not enable broker symbol: {actual}")
     return actual
@@ -106,7 +120,8 @@ def startup():
         raise RuntimeError("Set MT5_BRIDGE_TOKEN before starting the bridge.")
     # Keep the local bridge alive if MT5 is still starting or the user has not
     # logged in yet. Each request will retry initialization via ensure_terminal().
-    if not mt5.initialize():
+    initialized = mt5.initialize(path=TERMINAL_PATH) if TERMINAL_PATH else mt5.initialize()
+    if not initialized:
         log.warning("MT5 is not ready at desktop startup: %s", mt5.last_error())
 
 
