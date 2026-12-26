@@ -7,6 +7,7 @@ authenticated HTTPS tunnel. This service deliberately has no order endpoints.
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 from datetime import datetime, timezone
 from typing import Annotated
@@ -19,6 +20,7 @@ from fastapi.responses import JSONResponse
 TOKEN = os.environ.get("MT5_BRIDGE_TOKEN", "")
 HOST = os.environ.get("MT5_BRIDGE_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MT5_BRIDGE_PORT", "8765"))
+log = logging.getLogger("bek_forex_ai.mt5_bridge")
 SYMBOL_MAP = {
     "XAU/USD": os.environ.get("MT5_XAU_SYMBOL", "XAUUSD"),
     "XAG/USD": os.environ.get("MT5_XAG_SYMBOL", "XAGUSD"),
@@ -58,8 +60,21 @@ def authorize(authorization: Annotated[str | None, Header()] = None):
 
 
 def ensure_terminal():
-    if not mt5.terminal_info() and not mt5.initialize():
-        raise HTTPException(status_code=503, detail=f"MT5 terminal unavailable: {mt5.last_error()}")
+    """Reconnect to the local terminal on demand; never serve stale quotes."""
+    terminal = mt5.terminal_info()
+    if terminal is None or not bool(getattr(terminal, "connected", False)):
+        mt5.shutdown()
+        if not mt5.initialize():
+            raise HTTPException(
+                status_code=503,
+                detail=f"MT5 terminal disconnected; reconnect failed: {mt5.last_error()}",
+            )
+        terminal = mt5.terminal_info()
+    if terminal is None or not bool(getattr(terminal, "connected", False)):
+        raise HTTPException(
+            status_code=503,
+            detail="MT5 terminal is not connected; market data is unavailable.",
+        )
 
 
 def resolve_symbol(symbol: str) -> str:
@@ -89,8 +104,30 @@ def rates_frame(symbol: str, timeframe: int, count: int) -> pd.DataFrame:
 def startup():
     if not TOKEN:
         raise RuntimeError("Set MT5_BRIDGE_TOKEN before starting the bridge.")
+    # Keep the local bridge alive if MT5 is still starting or the user has not
+    # logged in yet. Each request will retry initialization via ensure_terminal().
     if not mt5.initialize():
-        raise RuntimeError(f"Could not connect to MT5 terminal: {mt5.last_error()}")
+        log.warning("MT5 is not ready at desktop startup: %s", mt5.last_error())
+
+
+@app.post("/api/connect", dependencies=[Depends(authorize)])
+def connect():
+    """Explicit first-run connection check. This bridge is strictly read-only."""
+    ensure_terminal()
+    account = mt5.account_info()
+    if account is None:
+        raise HTTPException(
+            status_code=503,
+            detail="MT5 terminal ochiq, lekin hisobga kirmagansiz. MT5 ichida demo hisobga login qiling; BEK FOREX AI order ochmaydi.",
+        )
+    return {
+        "ok": True,
+        "terminal_connected": True,
+        "account_logged_in": True,
+        "account_server": getattr(account, "server", None),
+        "account_currency": getattr(account, "currency", None),
+        "read_only_bridge": True,
+    }
 
 
 @app.on_event("shutdown")
