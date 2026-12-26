@@ -142,6 +142,7 @@ void RefreshOverlay()
 
    if(direction != "BUY" && direction != "SELL")
    {
+      DrawAnnotations();
       ChartRedraw(0);
       return;
    }
@@ -151,6 +152,7 @@ void RefreshOverlay()
    DrawLevel("TP1", "TAKE PROFIT 1", tp1, clrLimeGreen, STYLE_DOT);
    DrawLevel("TP2", "TAKE PROFIT 2", tp2, clrLimeGreen, STYLE_DOT);
    DrawLevel("TP3", "TAKE PROFIT 3", tp3, clrLimeGreen, STYLE_DOT);
+   DrawAnnotations();
    ChartRedraw(0);
 }
 
