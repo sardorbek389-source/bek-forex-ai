@@ -335,10 +335,11 @@ def analyze_chart_patterns(frame: pd.DataFrame) -> dict:
             add("Cup and Handle candidate", "BUY", "candidate",
                 "Rims are aligned and handle retracement is limited; breakout still required")
             line("CUP_RIM", "Cup rim / breakout", (left_rim+right_rim)/2, "BUY", "pattern")
-    first_half = c.iloc[-40:-20]
-    second_half = c.iloc[-20:]
-    if len(first_half) == 20 and len(second_half) == 20:
-        left_mid, center, right_mid = float(first_half.mean()), float(c.iloc[-40:-20].min()), float(second_half.mean())
+    left_side = c.iloc[-80:-60]
+    cup_middle = c.iloc[-60:-20]
+    right_side = c.iloc[-20:]
+    if len(left_side) == 20 and len(cup_middle) == 40 and len(right_side) == 20:
+        left_mid, center, right_mid = float(left_side.mean()), float(cup_middle.min()), float(right_side.mean())
         if center < min(left_mid, right_mid)-0.8*atr and abs(left_mid-right_mid) <= 1.2*atr:
             add("Rounding Bottom candidate", "BUY", "candidate", "Broad U-shaped recovery; neckline breakout required")
     prior_move = float(c.iloc[-11]-c.iloc[-21])
