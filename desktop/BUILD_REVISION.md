@@ -1,2 +1,2 @@
-Desktop build revision: 0.1.1
-Includes corrected BUY/SELL, risk and confluence parsing in the dashboard.
+Desktop build revision: 0.2.2
+Adds first-launch MT5 connect/reconnect button and an authenticated read-only connection check.
