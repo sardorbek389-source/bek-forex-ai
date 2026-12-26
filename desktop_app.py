@@ -343,11 +343,15 @@ class MainWindow(QMainWindow):
             return False
         try:
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            result = subprocess.run(
+            result64 = subprocess.run(
                 ["tasklist", "/FI", "IMAGENAME eq terminal64.exe", "/FO", "CSV", "/NH"],
                 capture_output=True, text=True, timeout=4, creationflags=flags,
             )
-            return "terminal64.exe" in result.stdout.lower()
+            result32 = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq terminal.exe", "/FO", "CSV", "/NH"],
+                capture_output=True, text=True, timeout=4, creationflags=flags,
+            )
+            return "terminal64.exe" in result64.stdout.lower() or "terminal.exe" in result32.stdout.lower()
         except Exception:
             return False
 
