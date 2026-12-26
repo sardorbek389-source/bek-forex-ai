@@ -2,9 +2,9 @@
 
 ## Qanday ishlaydi
 
-1. Birinchi marta MT5 terminalini oching va broker hisobingizga kiring.
+1. Birinchi marta MT5 terminalini oching va demo hisobga kiring. BEK FOREX AI faqat bozor narxlari va shamlarini o'qiydi; kompyuterdan BUY/SELL order ochmaydi. Demo hisob narx ma'lumotlari uchun yetarli.
 2. MT5'da login ma'lumotlarini saqlashni yoqing. BEK FOREX AI MT5'ning lokal Python integratsiyasi orqali shu terminaldan ma'lumot oladi; alohida API kalit yoki Twelve Data obunasi kerak emas.
-3. BEK FOREX AI desktop ilovasini ishga tushiring. Ilova MT5 terminaliga lokal, faqat o'qish huquqidagi bridge orqali ulanadi.
+3. BEK FOREX AI desktop ilovasini ishga tushiring. Birinchi ochilganda **MT5'NI ULASH** tugmasini bosing. Ulanish uzilsa **QAYTA ULASH** tugmasi paydo bo'ladi. Ilova MT5 terminaliga lokal, faqat o'qish huquqidagi bridge orqali ulanadi.
 4. Ilova tanlangan timeframe (1m, 5m yoki 15m) bo'yicha yangi yopilgan shamni har 5 soniyada tekshiradi. Yangi sham aniqlanganda tahlilni avtomatik boshlaydi. Istalgan vaqtda **TAHLIL QILISH** tugmasini qo'lda ham bosish mumkin.
 5. Tahlil natijasi ENTRY, SL va TP1–TP3 darajalarini o'z ichiga olsa, u MT5 umumiy Common Files papkasiga yoziladi.
 
