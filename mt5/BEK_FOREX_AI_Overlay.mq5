@@ -7,6 +7,7 @@
 #property description "Read-only ENTRY/SL/TP overlay for BEK FOREX AI desktop"
 
 input string InpSignalFile = "BEK_FOREX_AI\\signal.csv";
+input string InpAnalysisFile = "BEK_FOREX_AI\\analysis.csv";
 input int    InpLabelBarsAhead = 8;
 
 string PREFIX = "BEKFAI_";
