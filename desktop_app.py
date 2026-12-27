@@ -289,7 +289,12 @@ class MainWindow(QMainWindow):
         try:
             import uvicorn
             from bridge.mt5_bridge import app as bridge_app
-            config = uvicorn.Config(bridge_app, host="127.0.0.1", port=8765, log_level="error")
+            # PyInstaller/windowed builds may not have uvicorn's default logging formatter available.
+            # Disable uvicorn dictConfig; the desktop app reports bridge errors in its UI.
+            config = uvicorn.Config(
+                bridge_app, host="127.0.0.1", port=8765,
+                log_level="critical", log_config=None, access_log=False,
+            )
             self.bridge_server = uvicorn.Server(config)
             self.bridge_thread = threading.Thread(target=self.bridge_server.run, daemon=True)
             self.bridge_thread.start()
