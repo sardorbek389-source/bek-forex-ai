@@ -1,0 +1,74 @@
+name: Build BEK FOREX AI Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/desktop-local-analysis]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bek-forex-ai-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-desktop.txt
+      - name: Compile Python sources
+        run: |
+          python -m compileall -q app bridge desktop desktop_app.py
+      - name: Run automated tests
+        run: |
+          python -m pytest -q
+      - name: Build desktop application
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name "BEK FOREX AI" --collect-all MetaTrader5 --collect-all PySide6 --hidden-import bridge.mt5_bridge --hidden-import app.scanner --hidden-import desktop.mt5_chart_publisher desktop_app.py
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build Setup.exe
+        run: |
+          iscc desktop/installer.iss
+      - name: Windows Defender scan
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = (Resolve-Path "dist-installer\\BEK-FOREX-AI-Setup.exe").Path
+          $status = Get-MpComputerStatus
+          if (-not $status.AntivirusEnabled) {
+            throw "Microsoft Defender Antivirus is not enabled on this runner; refusing to publish an unscanned installer."
+          }
+          $detectionsBefore = @(Get-MpThreatDetection)
+          Start-MpScan -ScanType Custom -ScanPath $installer
+          $detectionsAfter = @(Get-MpThreatDetection)
+          $newDetections = $detectionsAfter | Where-Object {
+            ($_.Resources -join " ") -match [regex]::Escape($installer)
+          }
+          if ($newDetections) {
+            $newDetections | Format-List | Out-String | Write-Host
+            throw "Microsoft Defender reported a detection in the installer."
+          }
+          $statusAfter = Get-MpComputerStatus
+          if (-not $statusAfter.AntivirusEnabled) {
+            throw "Microsoft Defender Antivirus became unavailable during the scan."
+          }
+          Write-Host "Microsoft Defender custom scan command completed; no installer-specific detections reported."
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: BEK-FOREX-AI-Windows-Setup
+          path: dist-installer/BEK-FOREX-AI-Setup.exe
+          if-no-files-found: error
+          retention-days: 14

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     openai_reasoning_effort: str = "high"
     fmp_api_key: str = ""
     require_economic_calendar: bool = False
+    require_ai_review: bool = True
     calendar_blackout_before_minutes: int = 30
     calendar_blackout_after_minutes: int = 20
     max_quote_age_seconds: int = 20

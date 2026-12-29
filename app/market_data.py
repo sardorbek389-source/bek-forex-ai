@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -271,14 +272,34 @@ class HybridMarketDataClient:
         return bool(self.bridge_url and self.bridge_token)
 
     async def _bridge_get(self, path: str, params: dict | None = None):
+        """Read MT5 data with bounded reconnect retries; never fall back to paid feeds."""
         headers = {"Authorization": f"Bearer {self.bridge_token}"}
-        try:
-            async with httpx.AsyncClient(timeout=12) as client:
-                response = await client.get(self.bridge_url + path, params=params, headers=headers)
-                response.raise_for_status()
-                return response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise MarketDataError(f"MT5 bridge bilan aloqa xatosi: {exc}") from exc
+        last_error: Exception | None = None
+        async with httpx.AsyncClient(timeout=8) as client:
+            for attempt in range(3):
+                try:
+                    response = await client.get(
+                        self.bridge_url + path, params=params, headers=headers
+                    )
+                    # Authentication/configuration and missing-symbol errors are
+                    # permanent for this request; retrying cannot make them safe.
+                    if response.status_code in (400, 401, 403, 404):
+                        response.raise_for_status()
+                    response.raise_for_status()
+                    payload = response.json()
+                    if not isinstance(payload, dict):
+                        raise ValueError("MT5 bridge returned a non-object response")
+                    return payload
+                except (httpx.HTTPError, ValueError) as exc:
+                    last_error = exc
+                    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500:
+                        break
+                    if attempt < 2:
+                        await asyncio.sleep(0.5 * (2 ** attempt))
+        raise MarketDataError(
+            f"MT5 bridge bilan aloqa uzildi; 3 urinishdan keyin ham tiklanmadi: {last_error}. "
+            "Xavfsizlik uchun boshqa data-providerga avtomatik o'tilmadi."
+        ) from last_error
 
     async def candles(self, symbol: str, interval: str, outputsize: int = 250) -> pd.DataFrame:
         if not self.mt5_enabled:

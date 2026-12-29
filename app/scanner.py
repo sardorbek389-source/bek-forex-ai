@@ -18,8 +18,8 @@ from app.storage import SignalStore
 
 
 class Scanner:
-    TIMEFRAMES = ["1min", "5min", "15min", "1h", "4h"]
-    HORIZON_INTERVALS = {"1m": "1min", "5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min"}
+    TIMEFRAMES = ["1min", "5min", "15min", "30min", "1h", "4h", "1day"]
+    HORIZON_INTERVALS = {"1m": "1min", "5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min", "1h": "1h", "4h": "4h", "1d": "1day"}
 
     def __init__(self, market: TwelveDataClient, store: SignalStore, timeframes: list[str], threshold: int, reviewer: OpenAITradeReviewer | None = None, calendar=None, settings=None):
         self.market, self.store, self.threshold = market, store, threshold
@@ -32,6 +32,7 @@ class Scanner:
         # closed-candle technical engine and its risk filters.
         self.last_scan_candle: str | None = None
         self.last_signal_reasons: list[str] = []
+        self.last_analysis: dict = {}
 
     @staticmethod
     def _fmt(value: float, symbol: str) -> str:
@@ -44,6 +45,7 @@ class Scanner:
             "1min": pd.Timedelta(minutes=1), "5min": pd.Timedelta(minutes=5),
             "15min": pd.Timedelta(minutes=15), "30min": pd.Timedelta(minutes=30),
             "1h": pd.Timedelta(hours=1), "4h": pd.Timedelta(hours=4),
+            "1day": pd.Timedelta(days=1),
         }
         duration = durations.get(interval)
         if duration is None or df.empty or "datetime" not in df.columns:
@@ -100,8 +102,10 @@ class Scanner:
                 "1min": pd.Timedelta(minutes=3),
                 "5min": pd.Timedelta(minutes=15),
                 "15min": pd.Timedelta(minutes=45),
+                "30min": pd.Timedelta(hours=1, minutes=30),
                 "1h": pd.Timedelta(hours=3),
                 "4h": pd.Timedelta(hours=12),
+                "1day": pd.Timedelta(days=3),
             }[timeframe]
             latest_stamp = pd.to_datetime(df.datetime.iloc[-1], utc=True)
             age = pd.Timestamp.now(tz="UTC") - latest_stamp
@@ -175,6 +179,7 @@ class Scanner:
         history_24h = frames["5min"]
         strategy = analyze_previous_24h(history_24h)
         advanced = evaluate_strategy_families(selected_df.tail(220))
+        self.last_analysis = advanced.get("pattern_analysis", {})
         merged_votes = dict(advanced["votes"])
         strategy["strategy_votes"] = merged_votes
         strategy["strategy_reasons"] = [
@@ -344,10 +349,14 @@ class Scanner:
 
         ai_review = None
         if direction in ("BUY", "SELL"):
-            # No AI key/reviewer or API failure means fail-closed: never fabricate approval.
-            if self.reviewer is None:
+            # Desktop mode may explicitly use deterministic-only screening.
+            # Cloud/bot deployments keep the safe default: independent AI review required.
+            if self.reviewer is None and getattr(self.settings, "require_ai_review", True):
                 direction = "WAIT"
                 reason += " Mustaqil AI tekshiruvi sozlanmagan; xavfsizlik uchun signal bloklandi."
+            elif self.reviewer is None:
+                ai_review = {"approved": True, "quality": "deterministic-only",
+                             "rationale": "Local deterministic strategy/risk checks only; no external AI review."}
             else:
                 review_evidence = {
                     "symbol": symbol, "direction": direction, "entry_timeframe": horizon,
@@ -535,14 +544,16 @@ class Scanner:
             "bearish_fvg": market_levels["bearish_fvg"],
         }
         self.last_chart = self._make_chart(
-            selected_df, symbol, chart_levels, entry, sl, tp1, buy_trigger, sell_trigger, "1m strategy"
+            selected_df, symbol, chart_levels, entry, sl, tp1, buy_trigger, sell_trigger,
+            "1m strategy", tp2=tp2, tp3=tp3, direction=direction
         )
         self.store.add(symbol, direction, combined["confidence"], message)
         return message
 
     @staticmethod
     def _make_chart(df, symbol, levels, entry=None, sl=None, tp=None,
-                    buy_trigger=None, sell_trigger=None, horizon="5m"):
+                    buy_trigger=None, sell_trigger=None, horizon="5m",
+                    tp2=None, tp3=None, direction="WAIT"):
         """Render a readable OHLC candlestick map with trend, RSI and nearby zones."""
         from matplotlib.patches import Rectangle
 
@@ -617,10 +628,26 @@ class Scanner:
                 ax.axhspan(max(ymin, float(zone["low"])), min(ymax, float(zone["high"])),
                            alpha=.12, label=f"{label} {float(zone['low']):.2f}-{float(zone['high']):.2f}")
 
-        for value, label in ((buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
-                             (entry, "ENTRY"), (sl, "STOP LOSS"), (tp, "TAKE PROFIT")):
+        trade_levels = (
+            (buy_trigger, "BUY trigger"), (sell_trigger, "SELL trigger"),
+            (entry, "ENTRY"), (sl, "STOP LOSS"), (tp, "TP1"),
+            (tp2, "TP2"), (tp3, "TP3"),
+        )
+        for value, label in trade_levels:
             if value is not None and ymin <= float(value) <= ymax:
-                ax.axhline(float(value), linestyle="-.", linewidth=1.1, label=f"{label} {float(value):.2f}")
+                color = "#22c55e" if label.startswith("TP") or label == "BUY trigger" else "#ef4444" if label == "STOP LOSS" or label == "SELL trigger" else "#facc15"
+                ax.axhline(float(value), linestyle="-.", linewidth=1.15, color=color,
+                           label=f"{label} {float(value):.2f}")
+                if label in ("ENTRY", "STOP LOSS", "TP1", "TP2", "TP3"):
+                    ax.annotate(
+                        f"→ {label}  {float(value):.2f}",
+                        xy=(len(view)-1, float(value)),
+                        xytext=(len(view)+2, float(value)),
+                        va="center", fontsize=8, color=color,
+                        arrowprops={"arrowstyle":"->", "color":color, "lw":0.9},
+                        bbox={"boxstyle":"round,pad=0.25", "fc":"#07111f", "ec":color, "alpha":0.92},
+                    )
+        ax.set_xlim(-1, len(view)+24)
 
         ax.set_title(f"{symbol} | {horizon} candlestick + EMA + S/R + Fibonacci + OB/FVG")
         ax.set_ylabel("Price")

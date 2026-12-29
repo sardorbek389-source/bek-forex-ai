@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from app.analysis_engine import _rsi
+from app.pattern_lab import analyze_chart_patterns
 
 
 STRATEGY_CATALOG = {
@@ -255,11 +256,13 @@ def evaluate_strategy_families(df: pd.DataFrame) -> dict:
                 sess=1 if px>ah and last.close>last.open else -1 if px<al and last.close<last.open else 0
     put("session_range", sess, f"UTC Asian-range breakout -> {'BUY' if sess>0 else 'SELL'}")
 
+    pattern_analysis = analyze_chart_patterns(d)
     active_buy=sum(v>0 for v in votes.values()); active_sell=sum(v<0 for v in votes.values())
     return {
         "votes": votes, "reasons": reasons, "diagnostics": diagnostics,
         "buy_families": active_buy, "sell_families": active_sell,
         "catalog": STRATEGY_CATALOG, "external_data_required": EXTERNAL_DATA_REQUIRED,
+        "pattern_analysis": pattern_analysis,
         "evaluated_families": len(votes),
         "indicator_snapshot": {
             "rsi_14": round(float(rsi.iloc[-1]), 2),
